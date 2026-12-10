@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.bak*
+*.bak_*
+build/
+dist/
+*.spec.bak
+libs/
+.venv/
+.cache/
+spotify_debug.html

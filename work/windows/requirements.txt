@@ -1,0 +1,6 @@
+PySide6>=6.6
+python-mpv>=1.0.6
+yt-dlp
+numpy
+# Solo Windows: captura del audio del sistema para el visualizador
+soundcard; sys_platform == "win32"
