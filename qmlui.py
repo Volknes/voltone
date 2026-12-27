@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Signal, Slot
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPixmap
+from PySide6.QtGui import QWindow, QColor, QGuiApplication, QImage, QPixmap
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 
 from config import compute_meta, theme
@@ -80,6 +80,7 @@ class UiBridge(QObject):
     thumbRevChanged = Signal()
     hasTrackChanged = Signal()
     optsChanged = Signal()
+    firstRunChanged = Signal()
     historyChanged = Signal()
     accentNamesChanged = Signal()
 
@@ -101,6 +102,7 @@ class UiBridge(QObject):
     thumbRev = _P("thumbRev", int, thumbRevChanged)
     hasTrack = _P("hasTrack", bool, hasTrackChanged)
     opts = _P("opts", "QVariantMap", optsChanged)
+    firstRun = _P("firstRun", bool, firstRunChanged)
     history = _P("history", "QVariantList", historyChanged)
     accentNames = _P("accentNames", "QVariantList", accentNamesChanged)
 
@@ -111,7 +113,7 @@ class UiBridge(QObject):
             "nowTitle": "", "nowArtist": "", "volume": 70, "shuffle": False, "repeat": 0,
             "library": [], "viewTitle": "", "playlists": [], "queue": [], "results": [],
             "status": "", "searchStatus": "", "playingRow": -1, "playingPid": "", "viewPid": "",
-            "thumbRev": 0, "hasTrack": False, "opts": {}, "history": [], "accentNames": [],
+            "thumbRev": 0, "hasTrack": False, "opts": {}, "firstRun": False, "history": [], "accentNames": [],
         }
         self.filter = ""
 
@@ -176,6 +178,24 @@ class UiBridge(QObject):
         c = self.app.ctl
         c.link_edit.setText(text)
         c.add_playlist_from_input()
+
+    @Slot()
+    def pickCsv(self):
+        self.app.ctl.import_csv_dialog()
+
+    @Slot("QVariantList")
+    def dropUrls(self, urls):
+        c = self.app.ctl
+        for u in urls:
+            path = QUrl(str(u)).toLocalFile() if str(u).startswith("file:") else str(u)
+            if path.lower().endswith(".csv"):
+                c.pl_status.setText("Leyendo CSV…")
+                c.b_add.setEnabled(False)
+                c.start_fetch("csv:" + path, pid=None, open_after=True)
+                self._set("status", "Leyendo CSV…")
+                return
+        if urls:
+            self.addPlaylist(str(urls[0]))
 
     @Slot(str)
     def search(self, q):
@@ -244,11 +264,28 @@ class UiBridge(QObject):
             c.save_library()
             self.app.refresh_models(force=True)
 
+    @Slot(str)
+    def removeHistoryId(self, vid):
+        c = self.app.ctl
+        c._push_undo("quitar una canción del historial", {"kind": "history", "history": c._history()})
+        c._saved["history"] = [h for h in c._history() if h.get("id") != vid]
+        c._persist_saved()
+        try:
+            c._render_history()
+        except Exception:
+            pass
+        self.app.refresh_models(force=True)
+
     @Slot()
     def clearQueue(self):
         self.app.ctl.user_queue.clear()
         self.app.ctl.save_library()
         self.app.refresh_models(force=True)
+
+    @Slot(str)
+    def hoverResolve(self, vid):
+        import stream
+        stream.prefetch(vid)
 
     @Slot(str)
     def needThumb(self, vid):
@@ -266,7 +303,7 @@ class UiBridge(QObject):
         c = self.app.ctl
         fn = {"particles": c.set_particles, "splash": c.set_splash, "dynamic": c.set_dynamic,
               "colorArt": c.set_color_art, "notifications": c.set_notifications,
-              "keepSettings": c.set_keep_settings}.get(name)
+              "keepSettings": c.set_keep_settings, "discord": c.set_discord}.get(name)
         if fn:
             fn(bool(on))
         self.app.refresh_opts()
@@ -305,6 +342,64 @@ class UiBridge(QObject):
     def setSpeed(self, v):
         self.app.ctl.set_speed(float(v))
         self.app.refresh_opts()
+
+    @Slot()
+    def markA(self):
+        self.app.ctl.mark_a(); self.app.refresh_opts()
+
+    @Slot()
+    def markB(self):
+        self.app.ctl.mark_b(); self.app.refresh_opts()
+
+    @Slot()
+    def clearLoop(self):
+        self.app.ctl.clear_loop(); self.app.refresh_opts()
+
+    @Slot()
+    def togglePitchFix(self):
+        c = self.app.ctl
+        c.b_pitchfix.setChecked(not c.pitch_correction)
+        c.toggle_pitch_correction()
+        self.app.refresh_opts()
+
+    @Slot()
+    def toggleMute(self):
+        c = self.app.ctl
+        c.toggle_mute()
+        self.app.refresh_opts()
+
+    @Slot()
+    def refreshView(self):
+        self.app.ctl.refresh_view_playlist()
+
+    def _select_pl(self, pid):
+        from PySide6.QtCore import Qt as _Qt
+        c = self.app.ctl
+        for i in range(c.pl_list.count()):
+            if c.pl_list.item(i).data(_Qt.ItemDataRole.UserRole) == pid:
+                c.pl_list.setCurrentRow(i)
+                return True
+        return False
+
+    @Slot(str)
+    def refreshPlaylist(self, pid):
+        if self._select_pl(pid):
+            self.app.ctl.refresh_selected_playlist()
+
+    @Slot(str)
+    def deletePlaylist(self, pid):
+        if self._select_pl(pid):
+            self.app.ctl.delete_selected_playlist()
+            self.app.refresh_models(force=True)
+
+    @Slot(int, int)
+    def moveQueue(self, row, delta):
+        c = self.app.ctl
+        j = row + delta
+        if 0 <= row < len(c.user_queue) and 0 <= j < len(c.user_queue):
+            c.user_queue[row], c.user_queue[j] = c.user_queue[j], c.user_queue[row]
+            c.save_library()
+            self.app.refresh_models(force=True)
 
     @Slot()
     def resetSettings(self):
@@ -358,12 +453,14 @@ class QmlApp(QObject):
         ctx = self.view.rootContext()
         ctx.setContextProperty("fx", self.fx)
         ctx.setContextProperty("ui", self.ui)
+        self.ui._v["firstRun"] = not ctl.playlists
         self.view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         self.view.setColor(QColor(0, 0, 0))
         self.view.setTitle("VOLTONE.")
         self.view.setMinimumSize(self.view.size().expandedTo(self.view.minimumSize()))
         self.view.setSource(QUrl.fromLocalFile(str(QML_DIR / "App.qml")))
-        if self.view.status() == QQuickView.Status.Error:
+        self.ok = self.view.status() != QQuickView.Status.Error
+        if not self.ok:
             for e in self.view.errors():
                 print("[qml]", e.toString())
         self.view.resize(1300, 750)
@@ -438,10 +535,14 @@ class QmlApp(QObject):
             pass
         self.ui._set("opts", {
             "particles": bool(theme.particles), "splash": bool(theme.splash), "dynamic": bool(theme.dynamic),
-            "colorArt": bool(c.color_art), "notifications": bool(theme.notifications),
+            "colorArt": bool(c.color_art), "notifications": bool(theme.notifications), "discord": bool(theme.discord),
             "keepSettings": bool(getattr(c, "keep_settings", False)), "accent": str(theme.accent_name),
             "alpha": int(theme.window_alpha), "semitones": int(getattr(c, "semitones", 0)),
             "speed": float(getattr(c, "speed", 1.0)),
+            "pitchFix": bool(getattr(c, "pitch_correction", True)),
+            "loopA": -1.0 if getattr(c, "loop_a", None) is None else float(c.loop_a),
+            "loopB": -1.0 if getattr(c, "loop_b", None) is None else float(c.loop_b),
+            "muted": bool(getattr(c.player, "mute", False)),
         })
 
     def refresh_models(self, force=False):
@@ -454,12 +555,16 @@ class QmlApp(QObject):
             u._set("viewPid", vp)
             u._set("viewTitle", view["title"] if view else "")
             u._set("library", self._rows(view["entries"], u.filter) if view else [])
-        pls = [(pid, p["title"], len(p["entries"]), bool(p.get("local")), bool(p.get("edited")))
+        pls = [(pid, p["title"], len(p["entries"]), bool(p.get("local")), bool(p.get("edited")),
+                (p["entries"][0]["id"] if p["entries"] else ""))
                for pid, p in c.playlists.items() if pid not in ("search_temp", "rec_temp")]
         if force or pls != self._sig.get("pls"):
             self._sig["pls"] = pls
-            u._set("playlists", [{"pid": a, "title": b, "count": n, "local": l, "edited": e}
-                                 for a, b, n, l, e in pls])
+            u._set("playlists", [{"pid": a, "title": b, "count": n, "local": l, "edited": e, "thumb": t}
+                                 for a, b, n, l, e, t in pls])
+            for a, b, n, l, e, t in pls:
+                if t:
+                    self.need_thumb(t)
         res = c.playlists.get("search_temp")
         rsig = len(res["entries"]) if res else 0
         if force or rsig != self._sig.get("res"):
@@ -552,10 +657,31 @@ class QmlApp(QObject):
 
     def poll(self):
         c, b, u = self.ctl, self.fx, self.ui
-        if not self.view.isVisible():
-            return
+        vis = self.view.isVisible() and self.view.visibility() not in (QWindow.Visibility.Minimized, QWindow.Visibility.Hidden)
         now = time.monotonic()
         playing = bool(c.current_idx >= 0 and not getattr(c.player, "pause", True))
+        # ahorro: oculta/minimizada = sin FFT ni repintado; en pausa = sondeo lento y sin captura de audio
+        want_audio = vis and playing
+        if want_audio != getattr(self, "_audio_on", None):
+            self._audio_on = want_audio
+            try:
+                c.capture.pause(not want_audio)
+            except Exception:
+                pass
+        step = 33 if want_audio else (80 if vis else 500)
+        if step != getattr(self, "_step", 0):
+            self._step = step
+            self.timer.setInterval(step)
+            if vis and getattr(self, "_was_hidden", False):
+                self.refresh_models(force=True)
+        if (not vis) != getattr(c, "_ui_hidden", False):
+            c._ui_hidden = not vis
+            c._refresh_power()
+        self._was_hidden = not vis
+        if not vis:
+            b._set("awake", False)
+            b._set("playing", playing)
+            return
         b._set("playing", playing)
         b._set("awake", True)
         # audio / ritmo
@@ -607,8 +733,12 @@ class QmlApp(QObject):
 def run_ui(ctl):
     """Muestra la interfaz QML con `ctl` (Player oculto) como controlador."""
     # el controlador no se muestra; que no se duerma por estar oculto
-    ctl._power_wanted = lambda: True
+    ctl.headless = True
+    ctl._ui_hidden = False
+    ctl._power_wanted = lambda: not ctl._ui_hidden
     ctl.set_active(True)
     app = QmlApp(ctl)
+    if not app.ok:
+        return None
     app.show()
     return app

@@ -12,6 +12,7 @@ funcionando con los widgets de siempre.
 import math
 import os
 import random
+import sys
 import time
 from pathlib import Path
 
@@ -52,7 +53,7 @@ def qml_enabled():
         ok, why = False, "VOLTONE_QML=0"
     elif not QML_DIR.is_dir():
         ok, why = False, "falta la carpeta qml/"
-    elif mode != "force":
+    elif mode != "force" and not sys.platform.startswith("win"):
         try:
             from PySide6.QtQuickWidgets import QQuickWidget  # noqa: F401
             from PySide6.QtGui import QOpenGLContext, QOffscreenSurface

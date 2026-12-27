@@ -21,9 +21,12 @@ from PySide6.QtWidgets import (
 
 import mpv
 
+import stream
+from discord_rpc import Presence
+from smtc import Smtc
 from audio import AudioCapture
 from config import (
-    ACCENT_PRESETS, AUTOPLAY, BORDER, BUSY_MOTION_MS, CACHE_DIR, COLOR_ART, COVER, DIM,
+    ACCENT_PRESETS, AUTOPLAY, JS_RAW, BORDER, BUSY_MOTION_MS, CACHE_DIR, COLOR_ART, COVER, DIM,
     IDLE_MOTION_MS, LIBRARY_FILE, LINE, MUTED, PAUSE_UNFOCUSED, SURFACE, TEXT, THUMB_DIR,
     accent_from_image, clean_error, compute_meta, entry_duration, fmt_long, fmt_time,
     parse_playlist_link, secondary_color, theme,
@@ -220,11 +223,14 @@ class Player(QMainWindow):
     lyrics_ready = Signal(str, list)
     track_fetched = Signal(str, object)
     media_key = Signal(str)
+    stream_ready = Signal(str, str, str)
+    notify_ready = Signal(str, str, str)
 
     PAGE_LIBRARY, PAGE_NOW, PAGE_SEARCH, PAGE_PLAYLISTS, PAGE_QUEUE, PAGE_HISTORY = range(6)
 
     def __init__(self, initial_url=None):
         super().__init__()
+        self.setAcceptDrops(True)
         self.initial_url = initial_url
         self.playlists = {}
         self.view_pid = None
@@ -277,8 +283,10 @@ class Player(QMainWindow):
 
         self.player = mpv.MPV(
             vid="no", ytdl=True, ytdl_format="bestaudio/best",
-            ytdl_raw_options="js-runtimes=node", input_default_bindings=False,
+            ytdl_raw_options=JS_RAW, input_default_bindings=False,
             input_vo_keyboard=False, osc=False, idle="yes", volume=self.volume_value,
+            network_timeout=15, cache_pause_initial="no",
+            demuxer_lavf_analyzeduration=0.5, demuxer_lavf_probesize=131072,
         )
         self._hook_mpv()
         self._build_ui()
@@ -292,6 +300,7 @@ class Player(QMainWindow):
         self._refresh_style()
 
         self.fetch_done.connect(self.on_fetch_done)
+        self.stream_ready.connect(self._on_stream_ready)
         self.import_progress.connect(lambda t: self.pl_status.setText(t))
         self.time_changed.connect(self.on_time)
         self.duration_changed.connect(self.on_duration)
@@ -316,6 +325,18 @@ class Player(QMainWindow):
         self._last_tick = time.monotonic()
         self._pulse_v = 0.0
         self._soft_frac = 0.0
+        self.notify_ready.connect(self._notify_now)
+        stream.warmup()
+        self.presence = Presence()
+        self.presence.enabled = bool(theme.discord)
+        self.smtc = Smtc()
+        self.smtc.play.connect(lambda: self.toggle_pause() if getattr(self.player, "pause", False) else None)
+        self.smtc.pause.connect(lambda: self.toggle_pause() if not getattr(self.player, "pause", True) else None)
+        self.smtc.next.connect(self.next_track)
+        self.smtc.prev.connect(self.prev_track)
+        self._presence_timer = QTimer(self)
+        self._presence_timer.timeout.connect(self._presence_tick)
+        self._presence_timer.start(1000)
         self.capture = AudioCapture()
         self.capture.start()
         self.timer = QTimer(self)
@@ -1264,8 +1285,8 @@ class Player(QMainWindow):
 
     def _start_media_keys(self):
         try:
-            from config import MediaGrabber
-            self._media = MediaGrabber()
+            from config import make_media_grabber
+            self._media = make_media_grabber()
             self._media.pressed.connect(self._on_media_action)
             self._media.start()
         except Exception:
@@ -1597,6 +1618,7 @@ class Player(QMainWindow):
         theme.particles = bool(self._saved.get("particles", True))
         theme.splash = bool(self._saved.get("splash", True))
         theme.notifications = bool(self._saved.get("notifications", True))
+        theme.discord = bool(self._saved.get("discord", True))
         theme.accent_name = self._saved.get("accent_name", "voltone")
         if self._saved.get("accent_fixed"):
             theme.accent_fixed = QColor(self._saved.get("accent_fixed"))
@@ -1631,6 +1653,7 @@ class Player(QMainWindow):
                 "dynamic": theme.dynamic, "compact_mode": self.compact_mode,
                 "particles": theme.particles, "splash": theme.splash,
                 "notifications": theme.notifications,
+                "discord": theme.discord,
                 "queue": self.user_queue,
                 "history": self._history(),
                 "equalizer": self._saved.get("equalizer", {"bass": 0, "mid": 0, "treble": 0}),
@@ -1908,16 +1931,20 @@ class Player(QMainWindow):
     # ---------------------------------------------------------------- biblioteca
     def _init_library(self):
         self._boot_pid = None
-        if not self.playlists:
-            parsed = parse_playlist_link(self.initial_url or "https://www.youtube.com/playlist?list=PLg6SrHimFghVo6z6BkoxdeeIiVT6po2Bf")
-            pid, url = parsed if parsed else ("default", self.initial_url or "https://www.youtube.com/playlist?list=PLg6SrHimFghVo6z6BkoxdeeIiVT6po2Bf")
+        if not self.playlists and self.initial_url:          # sin playlist propia: solo si se pasó un enlace
+            parsed = parse_playlist_link(self.initial_url)
+            pid, url = parsed if parsed else ("default", self.initial_url)
             self.playlists[pid] = {"id": pid, "title": "Mi playlist", "url": url, "entries": []}
-        if self.view_pid not in self.playlists:
+        if self.playlists and self.view_pid not in self.playlists:
             self.view_pid = next(iter(self.playlists))
 
         self.populate_library()
         self.refresh_playlist_list()
         self._render_history()
+        if not self.playlists:                                # primera vez: todo vacío
+            self.title_label.setText("Bienvenido a VOLTONE.")
+            self._set_state("Añade una playlist de YouTube o Spotify para empezar")
+            return
 
         resume_id = getattr(self, "current_id", None)
         resume_idx = self.current_idx
@@ -2105,6 +2132,29 @@ class Player(QMainWindow):
             if pid == sel or (sel is None and pid == self.view_pid):
                 self.pl_list.setCurrentItem(it)
         self.b_pl_del.setEnabled(len([k for k in self.playlists if k not in ("search_temp", "rec_temp")]) > 1)
+
+    # ---- arrastrar y soltar CSV / enlaces ----
+    def dragEnterEvent(self, e):
+        md = e.mimeData()
+        if md.hasUrls() and any(u.toLocalFile().lower().endswith(".csv") for u in md.urls()):
+            e.acceptProposedAction()
+        elif md.hasText() and (is_spotify_link(md.text()) or parse_playlist_link(md.text())):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dropEvent(self, e):
+        md = e.mimeData()
+        csvs = [u.toLocalFile() for u in md.urls() if u.toLocalFile().lower().endswith(".csv")] if md.hasUrls() else []
+        if csvs:
+            self.pl_status.setText("Leyendo CSV…")
+            self.b_add.setEnabled(False)
+            self.start_fetch("csv:" + csvs[0], pid=None, open_after=True)
+            e.acceptProposedAction()
+        elif md.hasText():
+            self.link_edit.setText(md.text().strip())
+            self.add_playlist_from_input()
+            e.acceptProposedAction()
 
     def import_csv_dialog(self):
         path, _ = QFileDialog.getOpenFileName(self, "Elegí el CSV de la playlist", str(Path.home()),
@@ -2659,6 +2709,12 @@ class Player(QMainWindow):
         self.current_idx = idx
         self.pos = self.order.index(idx)
         self.loading = True
+        self._pending_stream = e["id"]                   # a partir de aquí ignoramos fines/errores de lo anterior
+        self._cur_t, self._cur_dur = 0.0, 0.0
+        try:
+            self.player.command("stop")                  # que la canción vieja no siga sonando ni termine «sola»
+        except Exception:
+            pass
         if not self.keep_settings:
             self.reset_adjustments()
         else:
@@ -2699,7 +2755,7 @@ class Player(QMainWindow):
             c.set_duration(0)
 
         if not getattr(self, "_resuming", False):
-            notify_desktop(self.meta[idx][1], self.meta[idx][0], thumb_path(e["id"]), theme.notifications)
+            self._notify_track(idx)
             self._set_playing_ui(True)
             self._set_state("Cargando…")
             self.player.pause = False
@@ -2712,10 +2768,114 @@ class Player(QMainWindow):
             self._set_state("En pausa (Restaurado)")
             self._resuming = False
 
-        self.player.loadfile(f"https://www.youtube.com/watch?v={e['id']}")
+        self._load_stream(e["id"])
         self._maybe_show_recs()
         self._render_queue()
         self.save_library()
+
+    # ---------------------------------------------------------------- carga rápida de audio
+    def _load_stream(self, vid):
+        """Resuelve la URL de audio dentro del programa (rápido) y precarga las siguientes canciones."""
+        self._pending_stream = vid
+        self._load_vid = vid
+        self._started = False
+        self._tries = 0
+        self._load_gen = getattr(self, "_load_gen", 0) + 1
+        self._arm_watchdog()
+        hit = stream.cached(vid)
+        f = stream.local(vid)
+        if f:                                            # audio ya descargado: arranque inmediato
+            self._on_stream_ready(vid, f, "")
+        elif hit:
+            self._on_stream_ready(vid, hit[0], hit[1])
+        else:
+            stream.resolve_async(vid, lambda v, u, ua: self.stream_ready.emit(v, u, ua))
+
+    def _on_stream_ready(self, vid, url, ua):
+        if getattr(self, "_pending_stream", None) != vid:
+            return                                       # ya se cambió de canción
+        if not url and getattr(self, "_resolve_retry", None) != vid:
+            self._resolve_retry = vid                    # un reintento antes de rendirse con el plan B
+            stream.resolve_async(vid, lambda v, u, a: self.stream_ready.emit(v, u, a))
+            return
+        self._pending_stream = None
+        self._resolve_retry = None
+        try:
+            if url:
+                if ua:
+                    self.player["user-agent"] = ua
+                self.player.loadfile(url)
+            else:                                        # plan B: que mpv use su propio yt-dlp
+                self._tries = 1
+                self.player.loadfile(f"https://www.youtube.com/watch?v={vid}")
+        except Exception:
+            pass
+        QTimer.singleShot(500, self._prefetch_next)
+
+    def _arm_watchdog(self, ms=22000):
+        g = self._load_gen
+        QTimer.singleShot(ms, lambda: self._watchdog(g))
+
+    def _watchdog(self, g):
+        """Si la canción no arrancó a tiempo: reintentar por otro camino y, si tampoco, pasar a la siguiente."""
+        if g != getattr(self, "_load_gen", 0) or getattr(self, "_started", True):
+            return
+        self._pending_stream = None
+        self._set_state("Tarda demasiado, reintentando…")
+        if self._retry_current():
+            self._arm_watchdog(18000)
+        else:
+            self.on_track_ended("error")
+
+    def _notify_track(self, idx):
+        e = self.entries[idx]
+        vid = e["id"]
+        title, artist = self.meta[idx][1], self.meta[idx][0]
+        if have_thumb(vid):
+            notify_desktop(title, artist, thumb_path(vid), theme.notifications)
+            return
+
+        def run():
+            download_thumb(vid)
+            self.notify_ready.emit(vid, title, artist)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _notify_now(self, vid, title, artist):
+        if getattr(self, "_load_vid", None) == vid:
+            notify_desktop(title, artist, thumb_path(vid), theme.notifications)
+            self.thumb_ready.emit(vid)
+
+    def _retry_current(self):
+        """La canción actual no arrancó: reintenta una vez por otro camino en vez de saltar."""
+        vid = getattr(self, "_load_vid", None)
+        if not vid or self._tries >= 2:
+            return False
+        self._tries += 1
+        self._set_state("Cargando…")
+        try:
+            if self._tries == 1:                         # 1.º: URL fresca (la caché pudo caducar)
+                stream.forget(vid)
+                self._pending_stream = vid
+                stream.resolve_async(vid, lambda v, u, ua: self.stream_ready.emit(v, u, ua))
+            else:                                        # 2.º: yt-dlp propio de mpv
+                self.player.loadfile(f"https://www.youtube.com/watch?v={vid}")
+        except Exception:
+            return False
+        return True
+
+    def _prefetch_next(self):
+        try:
+            ids = [q.get("id") for q in self.user_queue[:1]]
+            if self.order and self.pos >= 0 and not (self.repeat == 2):
+                for k in (1, 2):
+                    q = self.pos + k
+                    if q >= len(self.order) and self.repeat != 1:
+                        break
+                    ids.append(self.entries[self.order[q % len(self.order)]]["id"])
+            for n, v in enumerate(ids[:2]):
+                stream.prefetch(v, download=(n == 0))     # la siguiente se descarga entera; la otra solo se resuelve
+        except Exception:
+            pass
 
     # ---------------------------------------------------------------- cola de reproducción
     def _peek_next_title(self):
@@ -3108,6 +3268,7 @@ class Player(QMainWindow):
 
     # ---------------------------------------------------------------- eventos de tiempo
     def on_time(self, t):
+        self._started = True
         if getattr(self, "_seek_pending", 0) > 0:
             self.player.seek(self._seek_pending, "absolute")
             self._seek_pending = 0
@@ -3156,6 +3317,8 @@ class Player(QMainWindow):
                 self.lyrics_list.set_active(idx)
 
     def on_duration(self, d):
+        if d > 0:
+            self._started = True
         for c in self.controls:
             c.set_duration(d)
         self._cur_dur = d
@@ -3169,8 +3332,14 @@ class Player(QMainWindow):
 
     def on_track_ended(self, kind):
         if kind == "eof":
+            if getattr(self, "_pending_stream", None) or not getattr(self, "_started", True):
+                return                                   # fin de la canción anterior; la nueva aún está cargando
             self.next_track(auto=True)
         elif kind == "error":
+            if getattr(self, "_pending_stream", None):      # error de la canción anterior; la nueva aún carga
+                return
+            if not getattr(self, "_started", True) and self._retry_current():
+                return
             self.errors += 1
             if self.errors >= 5:
                 self._set_state("Varios errores seguidos: revisá yt-dlp y la conexión")
@@ -3252,6 +3421,31 @@ class Player(QMainWindow):
         theme.splash = bool(value)
         self.save_library()
 
+    def set_discord(self, value):
+        theme.discord = bool(value)
+        self.presence.enabled = theme.discord
+        self.save_library()
+
+    def _presence_tick(self):
+        try:
+            self.presence.enabled = bool(theme.discord)
+            i = self.current_idx
+            if not (0 <= i < len(self.entries)):
+                self.presence.tick(None, "", "", 0, 0, False)
+                self.smtc.update(None, "", "", "", 0, 0, False, time.time())
+                return
+            try:
+                artist, title = self.meta[i]
+            except Exception:
+                artist, title = self.entries[i].get("channel", ""), self.entries[i].get("title", "")
+            playing = not bool(getattr(self.player, "pause", True)) and not self.loading
+            pos = float(getattr(self, "_cur_t", 0) or 0)
+            dur = float(getattr(self, "_cur_dur", 0) or 0)
+            self.presence.tick(self.entries[i]["id"], title, artist, pos, dur, playing)
+            self.smtc.update(self.entries[i]["id"], title, artist, str(thumb_path(self.entries[i]["id"])), pos, dur, playing, time.time())
+        except Exception:
+            pass
+
     def set_notifications(self, value):
         theme.notifications = bool(value)
         self.save_library()
@@ -3325,6 +3519,8 @@ class Player(QMainWindow):
         if getattr(self, "backdrop", None):
             self.backdrop.sleep()
         self.capture.stop()
+        self.presence.stop()
+        self.smtc.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
         try:
             self.player.terminate()
@@ -3427,8 +3623,8 @@ class Player(QMainWindow):
             return
         # Reiniciar timer si estaba detenido.
         if not self.timer.isActive():
-            self.timer.start(33 if self.qml else 16)
-        interval = (33 if self.qml else 16) if energetic else 66
+            self.timer.start(16)
+        interval = ((33 if getattr(self, "headless", False) else 16) if energetic else 66)
         if self.timer.interval() != interval:
             self.timer.setInterval(interval)
         if not energetic:

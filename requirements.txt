@@ -1,4 +1,13 @@
+PySide6>=6.6
+python-mpv>=1.0.6
 yt-dlp[default]
-python-mpv
-PySide6
 numpy
+# Solo Windows: captura del audio del sistema para el visualizador
+soundcard; sys_platform == "win32"
+pypresence>=4.3
+winrt-runtime; sys_platform == "win32"
+winrt-Windows.Foundation; sys_platform == "win32"
+winrt-Windows.Foundation.Collections; sys_platform == "win32"
+winrt-Windows.Media; sys_platform == "win32"
+winrt-Windows.Media.Playback; sys_platform == "win32"
+winrt-Windows.Storage.Streams; sys_platform == "win32"

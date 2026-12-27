@@ -15,5 +15,6 @@ Item {
     Rectangle { x: parent.width * s.value - 6; y: 5; width: 12; height: 12; radius: 6; color: "white"
         opacity: ma.containsMouse ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } } }
     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-        onClicked: function (m) { s.moved(Math.max(0, Math.min(1, m.x / width))) } }
+        onClicked: function (m) { s.moved(Math.max(0, Math.min(1, m.x / width))) }
+        onPositionChanged: function (m) { if (pressed) s.moved(Math.max(0, Math.min(1, m.x / width))) } }
 }

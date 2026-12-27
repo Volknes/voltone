@@ -2812,7 +2812,7 @@ class SettingsOverlay(QWidget):
         v.addWidget(self._row("Splash", "Explosión de píxeles desde la portada al iniciar cada canción.", self.c_splash))
         v.addWidget(self._sep())
         self.c_notif = self._toggle("Notificaciones", "Avisos del escritorio al cambiar de canción", theme.notifications, self._on_notifications)
-        v.addWidget(self._row("Notificaciones", "Avisos del escritorio (notify-send) al cambiar de canción o encolar una.", self.c_notif))
+        v.addWidget(self._row("Notificaciones", "Avisos del escritorio al cambiar de canción o encolar una.", self.c_notif))
         v.addWidget(self._sep())
 
         compact = QWidget()

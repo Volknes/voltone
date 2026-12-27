@@ -1,12 +1,75 @@
-"""Captura de audio (PulseAudio/PipeWire vía parec), FFT por bandas y detector de kicks para VOLTONE."""
+"""Captura de audio del sistema (Linux: parec; Windows: loopback WASAPI), FFT por bandas y detector de kicks."""
 import math
 import subprocess
+import sys
 import threading
 import time
+import warnings
 
 import numpy as np
 
 from config import BARS, FFT_SIZE, SAMPLE_RATE
+
+
+class _ParecSource:
+    """Linux: monitor de PulseAudio/PipeWire vía parec."""
+    def __init__(self):
+        cmd = ["parec", "--device=@DEFAULT_MONITOR@", "--format=s16le", f"--rate={SAMPLE_RATE}", "--channels=1", "--latency-msec=20"]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+    def read(self, hop):
+        data = self.proc.stdout.read(hop * 2)
+        if len(data) < hop * 2:
+            return None
+        return np.frombuffer(data, dtype=np.int16).astype(np.float64) / 32768.0
+
+    def terminate(self):
+        self.proc.terminate()
+
+    def close(self):
+        for fn in (self.proc.terminate, self.proc.stdout.close):
+            try: fn()
+            except Exception: pass
+        try: self.proc.wait(timeout=1)
+        except Exception:
+            try: self.proc.kill()
+            except Exception: pass
+
+
+class _LoopbackSource:
+    """Windows (y otros): captura lo que suena por los altavoces con la librería `soundcard`."""
+    def __init__(self):
+        import soundcard as sc
+        warnings.filterwarnings("ignore", category=sc.SoundcardRuntimeWarning)   # «data discontinuity»: inofensivo
+        spk = sc.default_speaker()
+        mic = sc.get_microphone(id=str(spk.name), include_loopback=True)
+        self.rec = mic.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=FFT_SIZE // 2)
+        self.rec.__enter__()
+        self._open = True
+
+    def read(self, hop):
+        if not self._open:
+            return None
+        try:
+            return np.asarray(self.rec.record(numframes=hop), dtype=np.float64).reshape(-1)[:hop]
+        except Exception:
+            return None
+
+    def terminate(self):
+        self._open = False
+
+    def close(self):
+        self._open = False
+        try: self.rec.__exit__(None, None, None)
+        except Exception: pass
+
+
+def _open_source():
+    if sys.platform.startswith("linux"):
+        try: return _ParecSource()
+        except FileNotFoundError: pass
+    try: return _LoopbackSource()
+    except Exception: return None
 
 
 class AudioCapture(threading.Thread):
@@ -29,19 +92,17 @@ class AudioCapture(threading.Thread):
         self._dead = None                                 # proceso parec que matamos nosotros a propósito
 
     def run(self):
-        cmd = ["parec", "--device=@DEFAULT_MONITOR@", "--format=s16le", f"--rate={SAMPLE_RATE}", "--channels=1", "--latency-msec=20"]
         hop = FFT_SIZE // 2; failures = 0
         while self._running:
             if self._paused:
                 self._go.wait(); continue
-            try: proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-            except FileNotFoundError: return
+            proc = _open_source()
+            if proc is None: return              # sin captura disponible: la app funciona sin visualizador
             self._proc = proc; started = time.monotonic()
             buf = np.zeros(FFT_SIZE); self.beat.prev = None; self.levels = np.zeros(self.bars)
             while self._running and not self._paused:
-                data = proc.stdout.read(hop * 2)
-                if len(data) < hop * 2: break
-                new = np.frombuffer(data, dtype=np.int16).astype(np.float64) / 32768.0
+                new = proc.read(hop)
+                if new is None or len(new) < hop: break
                 buf = np.concatenate((buf[hop:], new))
                 now = time.monotonic()
                 if not buf.any():
@@ -57,13 +118,7 @@ class AudioCapture(threading.Thread):
                 self.levels = np.where(norm > old, norm, old * 0.82)
                 self.beat.update(mag, now, float(np.mean(norm)))
             expected = self._dead is proc
-            for fn in (proc.terminate, proc.stdout.close):
-                try: fn()
-                except Exception: pass
-            try: proc.wait(timeout=1)
-            except Exception:
-                try: proc.kill()
-                except Exception: pass
+            proc.close()
             if self._proc is proc: self._proc = None
             if not self._running: return
             if self._paused or expected: continue

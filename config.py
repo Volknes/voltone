@@ -14,11 +14,38 @@ locale.setlocale(locale.LC_NUMERIC, "C")
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor
 
-# El bin del venv debe estar en el PATH para que mpv encuentre yt-dlp.
-os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
+IS_WIN = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+FROZEN = bool(getattr(sys, "frozen", False))
+APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+
+# mpv necesita encontrar yt-dlp (y un entorno JS como deno/node): el bin del venv, la carpeta del programa
+# empaquetado y su subcarpeta "bin" van al PATH.
+_extra = [str(Path(sys.executable).parent), str(APP_DIR), str(APP_DIR / "bin")]
+if FROZEN:
+    _extra += [str(Path(sys.executable).parent / "bin"), str(Path(sys.executable).parent)]
+os.environ["PATH"] = os.pathsep.join(dict.fromkeys(_extra)) + os.pathsep + os.environ.get("PATH", "")
+if IS_WIN and hasattr(os, "add_dll_directory"):            # libmpv-2.dll empaquetada junto al programa
+    for _d in (APP_DIR, Path(sys.executable).parent):
+        try:
+            os.add_dll_directory(str(_d))
+        except Exception:
+            pass
+
+
+def _js_runtime_option():
+    """yt-dlp necesita un entorno JavaScript para YouTube: deno (empaquetado) o node si están disponibles."""
+    import shutil
+    for name in ("deno", "node"):
+        if shutil.which(name):
+            return "js-runtimes=" + name
+    return ""
+
+
+JS_RAW = _js_runtime_option()
 
 # ---------------------------------------------------------------- configuración
-PLAYLIST_URL = "https://www.youtube.com/playlist?list=PLg6SrHimFghVo6z6BkoxdeeIiVT6po2Bf"
 AUTOPLAY = True
 COLOR_ART = False
 BARS = 48
@@ -30,7 +57,12 @@ PAUSE_UNFOCUSED = True
 IDLE_MOTION_MS = 66
 BUSY_MOTION_MS = 33
 IDLE_FREEZE_S = 30
-CACHE_DIR = Path.home() / ".cache" / "reproductor"
+if IS_WIN:
+    CACHE_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "VOLTONE" / "cache"
+elif IS_MAC:
+    CACHE_DIR = Path.home() / "Library" / "Caches" / "VOLTONE"
+else:
+    CACHE_DIR = Path.home() / ".cache" / "reproductor"
 LIBRARY_FILE = CACHE_DIR / "library.json"
 THUMB_DIR = CACHE_DIR / "thumbs"
 
@@ -65,6 +97,10 @@ def secondary_color(color):
     return c2
 
 
+# ID pública de la aplicación «VOLTONE» en Discord (Rich Presence)
+DISCORD_APP_ID = "1585312015323242700"
+
+
 class Theme:
     """Estado de tema global: acento dinámico según la carátula, tono y modo compacto."""
     def __init__(self):
@@ -76,6 +112,7 @@ class Theme:
         self.particles = True
         self.splash = True
         self.notifications = True
+        self.discord = True
         self.kick = 0.0
         self.accent_name = "voltone"
         self.accent_fixed = None  # QColor cuando no es dinámico
@@ -280,7 +317,9 @@ class DesktopWatcher(QObject):
         self._last = None
         self._stop = False
         self._proc = None
-        threading.Thread(target=self._run, daemon=True).start()
+        import shutil
+        if shutil.which("i3-msg"):                           # solo existe en i3; en otros sistemas no hace nada
+            threading.Thread(target=self._run, daemon=True).start()
 
     def _window_visible(self):
         try:
@@ -374,6 +413,7 @@ class MediaGrabber(QObject):
         0x1008FF12: "mute",  # XF86AudioMute
     }
     def start(self):
+        if not IS_LINUX: return
         if "DISPLAY" not in os.environ: return
         if os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland": return
         threading.Thread(target=self._run, daemon=True).start()
@@ -443,3 +483,36 @@ class MediaGrabber(QObject):
             try:
                 if dpy is not None: x11.XCloseDisplay(dpy)
             except Exception: pass
+
+
+# ---------------------------------------------------------------- teclas multimedia globales (Windows)
+class WinMediaGrabber(QObject):
+    """Teclas multimedia globales en Windows (RegisterHotKey en un hilo con su bucle de mensajes)."""
+    pressed = Signal(str)
+    ACTIONS = {0xB3: "play", 0xB2: "play", 0xB0: "next", 0xB1: "prev"}   # VK_MEDIA_*
+
+    def start(self):
+        if IS_WIN:
+            threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            ids = {}
+            for i, vk in enumerate(self.ACTIONS, 1):
+                if user32.RegisterHotKey(None, i, 0x4000, vk):          # MOD_NOREPEAT
+                    ids[i] = vk
+            msg = wintypes.MSG()
+            while ids and user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                if msg.message == 0x0312:                                # WM_HOTKEY
+                    act = self.ACTIONS.get(ids.get(msg.wParam))
+                    if act:
+                        self.pressed.emit(act)
+        except Exception:
+            pass
+
+
+def make_media_grabber():
+    return WinMediaGrabber() if IS_WIN else MediaGrabber()

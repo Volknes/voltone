@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import urllib.parse
 import urllib.request
@@ -127,8 +128,26 @@ def download_thumb(vid):
 
 
 # ---------------------------------------------------------------- notificaciones
+_NOTIFY_HOOK = None
+
+
+def set_notify_hook(fn):
+    """La bandeja del sistema (Qt) registra aquí su función: es lo que usa Windows (avisos nativos)."""
+    global _NOTIFY_HOOK
+    _NOTIFY_HOOK = fn
+
+
 def notify_desktop(title, body, thumb_path=None, notifications=True):
     if not notifications:
+        return
+    import shutil
+    if _NOTIFY_HOOK is not None and not (sys.platform.startswith("linux") and shutil.which("notify-send")):
+        try:
+            _NOTIFY_HOOK(title, body, thumb_path)
+        except Exception:
+            pass
+        return
+    if not shutil.which("notify-send"):
         return
     cmd = ["notify-send", "-a", "VOLTONE.", title, body]
     if thumb_path and os.path.exists(thumb_path):

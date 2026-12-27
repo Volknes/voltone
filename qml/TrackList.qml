@@ -6,7 +6,11 @@ Item {
     property var model: []
     property string pid: ""
     property bool isQueue: false
+    property string emptyText: ""
     property bool editable: false
+    property bool selectable: false
+    property int selRow: -1
+    onModelChanged: selRow = -1
     signal activated(int row)
     ListView {
         id: lv
@@ -27,7 +31,7 @@ Item {
             width: lv.width; height: 58
             Rectangle {
                 anchors.fill: parent; anchors.margins: 3; radius: 12
-                color: row.cur ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.16) : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+                color: row.cur ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.16) : (tl.selectable && tl.selRow === row.modelData.i ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.30) : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent"))
                 Behavior on color { ColorAnimation { duration: 140 } }
             }
             Rectangle { visible: row.cur; x: 3; y: 14; width: 3; height: parent.height - 28; radius: 2; color: fx.accent }
@@ -65,16 +69,19 @@ Item {
                         ui.removeLibraryRow(row.modelData.i)
                 }
             }
+            Timer { interval: 500; running: ma.containsMouse && !tl.isQueue; onTriggered: ui.hoverResolve(row.modelData.id) }
             MouseArea {
                 id: ma; anchors.fill: parent; anchors.rightMargin: tl.editable ? 100 : (tl.isQueue ? 50 : 0)
                 hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton; cursorShape: Qt.PointingHandCursor
                 onClicked: function (m) {
                     if (m.button === Qt.RightButton) { if (!tl.isQueue) ui.enqueue(tl.pid, row.modelData.i) }
+                    else if (tl.selectable) tl.selRow = row.modelData.i
                     else tl.activated(row.modelData.i)
                 }
+                onDoubleClicked: function (m) { if (tl.selectable && m.button === Qt.LeftButton) tl.activated(row.modelData.i) }
             }
         }
     }
-    Text { visible: lv.count === 0; anchors.centerIn: parent; text: tl.isQueue ? "La cola está vacía  ·  clic derecho en una canción para añadirla" : "Nada por aquí todavía"
+    Text { visible: lv.count === 0; anchors.centerIn: parent; text: tl.emptyText !== "" ? tl.emptyText : (tl.isQueue ? "La cola está vacía  ·  clic derecho en una canción para añadirla" : "Nada por aquí todavía")
         color: Style.dim; font.pixelSize: 14 }
 }
