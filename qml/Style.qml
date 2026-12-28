@@ -10,8 +10,8 @@ QtObject {
     readonly property color shadow: "#2e2e32"
     readonly property color text: "#f2f2f4"
     readonly property color text2: "#e6e6ea"
-    readonly property color muted: "#8a8a92"
-    readonly property color dim: "#6e6e76"
+    readonly property color muted: "#adadb6"
+    readonly property color dim: "#8d8d97"
     readonly property real radius: 18
     readonly property real radiusS: 12
     readonly property int fast: 140

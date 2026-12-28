@@ -269,6 +269,24 @@ class FxBridge(QObject):
 
 
 # ------------------------------------------------------------------ capas QQuickWidget
+def _blurred(img):
+    """Versión muy desenfocada de la portada para el fondo (pequeña: la GPU la estira)."""
+    m = max(1, img.width() // 12)             # sin las esquinas redondeadas
+    small = img.copy(m, m, img.width() - 2 * m, img.height() - 2 * m).scaled(
+        64, 64, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
+    ).convertToFormat(QImage.Format.Format_RGB32)
+    a = np.frombuffer(small.constBits(), dtype=np.uint8).reshape(64, 64, 4).astype(np.float32)
+    r = 5
+    for _ in range(3):
+        for axis in (0, 1):
+            pad = [(r, r) if i == axis else (0, 0) for i in range(3)]
+            p = np.pad(a, pad, mode="edge")
+            a = sum(np.take(p, np.arange(k, k + 64), axis=axis) for k in range(2 * r + 1)) / (2 * r + 1)
+    out = np.ascontiguousarray(a.clip(0, 255).astype(np.uint8))
+    blurred = QImage(out.data, 64, 64, 256, QImage.Format.Format_RGB32).copy()
+    return blurred.scaled(384, 384, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
 def _provider_class():
     from PySide6.QtQuick import QQuickImageProvider
 
@@ -278,8 +296,12 @@ def _provider_class():
             self.store = store
 
         def requestImage(self, id_, size, requested):
+            key = str(id_).split("?")[0]
+            blur = key.startswith("blur/")
             try:
-                img = self.store.get(int(str(id_).split("?")[0]))
+                img = self.store.get(int(key.rsplit("/", 1)[-1]))
+                if blur and img is not None and not img.isNull():
+                    img = _blurred(img)
             except Exception:
                 img = None
             if img is None or img.isNull():

@@ -1,67 +1,69 @@
 import QtQuick
+import QtQuick.Shapes
 
-// Fondo: portada (fundido cruzado) + velo + figuras que laten con el kick. Todo en la GPU.
+// Fondo: la portada desenfocada (se prepara una vez por canción) con deriva lenta y un velo suave.
 Item {
     id: bg
-    property real ft: 0                 // tiempo virtual de las figuras
+    property real ft: 0                 // tiempo virtual de la deriva
     property int frames: 0
+    clip: true
 
     Rectangle { anchors.fill: parent; color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, fx.winOpacity) }
 
-    Image {
-        id: oldImg
-        anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        smooth: true; cache: false; asynchronous: false
-        source: fx.prevCover >= 0 ? "image://cover/" + fx.prevCover : ""
-        opacity: 1.0 - fx.coverMix
-        visible: opacity > 0.01
-    }
-    Image {
-        anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        smooth: true; cache: false; asynchronous: false
-        source: fx.cover >= 0 ? "image://cover/" + fx.cover : ""
-        opacity: fx.cover >= 0 ? (fx.prevCover >= 0 ? fx.coverMix : 1.0) : 0
-    }
-
-    // velo: se aclara con el "hype" de la música
-    Rectangle {
-        anchors.fill: parent
-        color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, Math.max(0.23, 0.98 - 0.50 * Math.min(1.0, fx.hype * 1.8)))
-    }
-
-    Repeater {
-        model: fx.shapes
-        GeoShape {
-            id: sh
-            required property var modelData
-            kind: modelData.k
-            col: modelData.i % 2 === 0 ? fx.accent : fx.accent2
-                        property real spin: 0
-            readonly property real px: { var v = (modelData.x + modelData.vx * bg.ft) % 1.0; return v < 0 ? v + 1 : v }
-            readonly property real py: { var v = (modelData.y + modelData.vy * bg.ft) % 1.0; return v < 0 ? v + 1 : v }
-            readonly property real fade: Math.max(0, Math.min(1, Math.min(px, 1 - px, py, 1 - py) / 0.13))
-            readonly property real kc: Math.max(-0.3, Math.min(1.5, ks))
-            readonly property real sz: Math.min(bg.width, bg.height) * modelData.s
-                                      * (1.0 + 0.06 * Math.sin(bg.ft * 0.55 + modelData.ph) + modelData.g * kc)
-            x: px * bg.width
-            y: py * bg.height
-            scale: Math.max(0.01, sz / 100)
-            rotation: modelData.rot + modelData.vr * bg.ft + spin
-            opacity: Math.min(1, (94 + 128 * Math.max(0, Math.min(1.3, ks))) / 255 * fade * modelData.d)
-            visible: fade > 0.002
-
-            readonly property real ks: fx.kick
-            Timer { id: unspin; interval: 90; onTriggered: sh.spin = 0 }
-            Connections {
-                target: fx
-                function onKickHit(v) {
-                    sh.spin = (Math.random() < 0.5 ? -1 : 1) * 5.0 * v * sh.modelData.d
-                    unspin.restart()
-                }
-            }
+    Item {
+        id: art
+        width: bg.width * 1.16; height: bg.height * 1.16
+        x: -bg.width * 0.08 + Math.sin(bg.ft * 0.07) * bg.width * 0.07
+        y: -bg.height * 0.08 + Math.cos(bg.ft * 0.05) * bg.height * 0.07
+        Image {
+            anchors.fill: parent; smooth: true; cache: false
+            source: fx.prevCover >= 0 ? "image://cover/blur/" + fx.prevCover : ""
+            opacity: 1.0 - fx.coverMix
+            visible: opacity > 0.01
         }
+        Image {
+            anchors.fill: parent; smooth: true; cache: false
+            source: fx.cover >= 0 ? "image://cover/blur/" + fx.cover : ""
+            opacity: fx.cover >= 0 ? (fx.prevCover >= 0 ? fx.coverMix : 1.0) : 0
+        }
+    }
+
+    // velo: más oscuro abajo, y se aclara un poco cuando la música sube
+    Rectangle {
+        id: veil
+        anchors.fill: parent
+        readonly property real lift: 0.10 * Math.min(1.0, fx.hype * 1.8)
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, 0.48 - veil.lift) }
+            GradientStop { position: 1.0; color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, 0.82 - veil.lift) }
+        }
+    }
+
+    // dos luces difusas con el color de acento, que laten con el ritmo
+    component Glow: Shape {
+        id: gl
+        property color col: "white"
+        property real r: 200
+        width: r * 2; height: r * 2
+        ShapePath {
+            strokeColor: "transparent"
+            fillGradient: RadialGradient {
+                centerX: gl.r; centerY: gl.r; centerRadius: gl.r; focalX: gl.r; focalY: gl.r
+                GradientStop { position: 0.0; color: Qt.rgba(gl.col.r, gl.col.g, gl.col.b, 0.20) }
+                GradientStop { position: 1.0; color: Qt.rgba(gl.col.r, gl.col.g, gl.col.b, 0.0) }
+            }
+            PathAngleArc { centerX: gl.r; centerY: gl.r; radiusX: gl.r; radiusY: gl.r; startAngle: 0; sweepAngle: 360 }
+        }
+    }
+    Glow {
+        col: fx.accent; r: Math.max(1, bg.height * 0.62)
+        x: bg.width * 0.12 - r + Math.sin(bg.ft * 0.11) * 60; y: -r * 0.55
+        opacity: 0.6 + 0.4 * Math.min(1, fx.kick)
+    }
+    Glow {
+        col: fx.accent2; r: Math.max(1, bg.height * 0.70)
+        x: bg.width * 0.88 - r; y: bg.height - r * 0.75 + Math.cos(bg.ft * 0.09) * 50
+        opacity: 0.55 + 0.45 * Math.min(1, fx.kick)
     }
 
     Timer {
