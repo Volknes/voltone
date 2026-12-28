@@ -11,6 +11,8 @@ Item {
     readonly property real cx: sideW ? sideW + 32 : 16
     property string selPid: ""
     property bool volOpen: false
+    property bool soundOpen: false
+    onPageChanged: soundOpen = false
     function showVol() { volOpen = true; volTimer.restart() }
     function bumpVol(d) { ui.setVolume(ui.volume + d); showVol() }
     readonly property real barH: 92
@@ -30,6 +32,13 @@ Item {
         else if (root.volOpen && e.key === Qt.Key_Up) { root.bumpVol(5); e.accepted = true }
         else if (root.volOpen && e.key === Qt.Key_Down) { root.bumpVol(-5); e.accepted = true }
         else if (root.volOpen && e.key === Qt.Key_Escape) { root.volOpen = false; e.accepted = true }
+        else if (root.soundOpen && e.key === Qt.Key_Escape) { root.soundOpen = false; e.accepted = true }
+        else if (e.key === Qt.Key_BracketLeft) { ui.setSemitones(ui.opts.semitones - 1); e.accepted = true }
+        else if (e.key === Qt.Key_BracketRight) { ui.setSemitones(ui.opts.semitones + 1); e.accepted = true }
+        else if (e.key === Qt.Key_Comma && !(e.modifiers & Qt.ControlModifier)) { ui.setSpeed(Math.max(0.5, ui.opts.speed - 0.05)); e.accepted = true }
+        else if (e.key === Qt.Key_Period) { ui.setSpeed(Math.min(2.0, ui.opts.speed + 0.05)); e.accepted = true }
+        else if (e.key === Qt.Key_A) { ui.markA(); e.accepted = true }
+        else if (e.key === Qt.Key_B) { ui.markB(); e.accepted = true }
         else if (e.key === Qt.Key_F12) { ui.toggleDiag(); e.accepted = true }
         else if (e.key === Qt.Key_Right) { if (e.modifiers & Qt.ControlModifier) ui.nextTrack(); else ui.seek(fx.pos + 5); e.accepted = true }
         else if (e.key === Qt.Key_Left) { if (e.modifiers & Qt.ControlModifier) ui.prevTrack(); else ui.seek(Math.max(0, fx.pos - 5)); e.accepted = true }
@@ -180,40 +189,60 @@ Item {
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Item {
                 id: hero
-                x: 0; y: 0; width: root.wide ? parent.width * 0.56 : parent.width; height: parent.height
-                readonly property real botH: 196
-                readonly property real topPH: Math.max(220, height - botH - 12 - 44 - 12)
-                Panel {
-                    id: topP
-                    width: parent.width; height: hero.topPH
-                    readonly property real cs: Math.max(100, Math.min(height - 44, width * 0.40))
-                    Rectangle { id: ncov; x: 22; y: (parent.height - topP.cs) / 2; width: topP.cs; height: topP.cs; radius: 18; color: Style.surface; clip: true
-                        scale: 1.0 + 0.03 * fx.kick
-                        Text { anchors.centerIn: parent; text: "♪"; color: Style.dim; font.pixelSize: parent.width / 3 }
-                        Image { anchors.fill: parent; source: fx.cover >= 0 ? "image://cover/" + fx.cover : ""; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ui.togglePause() } } }
-                    Column {
-                        x: ncov.x + ncov.width + 26; width: parent.width - x - 24; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                        Text { width: parent.width; text: ui.nowArtist; color: root.mixc(Qt.rgba(1, 1, 1, 0.55), fx.accent, 0.35); font.pixelSize: 13; elide: Text.ElideRight; visible: text !== "" }
-                        Text { width: parent.width; text: ui.nowTitle !== "" ? ui.nowTitle : "Nada sonando"; color: "white"; font.pixelSize: 26; font.weight: Font.Bold; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-                        Text { width: parent.width; text: ui.status; color: Style.muted; font.pixelSize: 12; elide: Text.ElideRight; visible: text !== "" }
-                        Viz { width: parent.width; height: Math.max(40, Math.min(90, topP.height - 250)) }
-                        Item { width: parent.width; height: 22
-                            Text { x: 0; y: 4; text: root.fmt(fx.pos); color: Style.muted; font.pixelSize: 11 }
-                            SeekBar { x: 42; width: parent.width - 84; value: fx.dur > 0 ? Math.max(0, Math.min(1, fx.pos / fx.dur)) : 0
-                                onMoved: function (f) { if (fx.dur > 0) ui.seek(f * fx.dur) } }
-                            Text { anchors.right: parent.right; y: 4; text: root.fmt(fx.dur); color: Style.muted; font.pixelSize: 11 } }
-                        Row { spacing: 14
-                            Btn { kind: "prev"; onClicked: ui.prevTrack(); anchors.verticalCenter: parent.verticalCenter }
-                            Btn { kind: fx.playing ? "pause" : "play"; big: true; onClicked: ui.togglePause() }
-                            Btn { kind: "next"; onClicked: ui.nextTrack(); anchors.verticalCenter: parent.verticalCenter } }
-                        Flow { width: parent.width; spacing: 8
-                            Pill { text: "Pantalla completa"; onClicked: fs.open() }
-                            Pill { text: ui.favMap[ui.nowId] === true ? "♥  Me gusta" : "♡  Me gusta"; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() } }
+                width: root.wide ? parent.width * 0.46 : parent.width; height: parent.height
+                readonly property real cs: Math.max(100, Math.min(width - 24, height - 270, 520))
+                Column {
+                    width: Math.max(hero.cs, Math.min(420, hero.width - 24))
+                    anchors.centerIn: parent; spacing: 10
+                    Item {
+                        width: parent.width; height: hero.cs
+                        Rectangle {
+                            id: ncov
+                            width: hero.cs; height: hero.cs; radius: 22; color: Style.surface; anchors.horizontalCenter: parent.horizontalCenter
+                            scale: 1.0 + 0.02 * fx.kick
+                            Text { anchors.centerIn: parent; text: "♪"; color: Style.dim; font.pixelSize: parent.width / 3 }
+                            Image { anchors.fill: parent; source: fx.cover >= 0 ? "image://cover/" + fx.cover : ""; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ui.togglePause() } }
+                        }
                     }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: ui.nowTitle !== "" ? ui.nowTitle : "Nada sonando"; color: "white"; font.pixelSize: 26; font.weight: Font.Bold; elide: Text.ElideRight }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: ui.status !== "" ? ui.status : ui.nowArtist
+                        color: root.mixc(Qt.rgba(1, 1, 1, 0.65), fx.accent, 0.35); font.pixelSize: 14; elide: Text.ElideRight }
+                    Transport { width: parent.width; large: true; topPadding: 4 }
+                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
+                        Pill { text: ui.favMap[ui.nowId] === true ? "♥" : "♡"; pad: 22; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() }
+                        Pill { text: "Ajustar sonido"; active: root.soundOpen; onClicked: root.soundOpen = !root.soundOpen }
+                        Pill { text: "Pantalla completa"; onClicked: fs.open() } }
                 }
+            }
+            // letra
+            Item {
+                visible: root.wide
+                x: hero.width + 16; y: 0; width: parent.width - hero.width - 16; height: parent.height
+                Rectangle { anchors.fill: parent; radius: Style.radius; color: Qt.rgba(0, 0, 0, 0.32) }
+                Text { visible: fx.lines.length === 0; anchors.centerIn: parent; text: ui.hasTrack ? "Sin letra sincronizada" : "Elige una canción y acá aparece su letra"
+                    color: Style.muted; font.pixelSize: 16 }
+                LyricsView {
+                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                    fontPx: Math.max(24, Math.min(40, width / 12))
+                    onPicked: function (line) { ui.seekLine(line) }
+                }
+            }
+            // panel desplegable: tono, velocidad y bucle
+            MouseArea { anchors.fill: parent; enabled: root.soundOpen; onClicked: root.soundOpen = false }
+            Panel {
+                id: soundP
+                alpha: 0.95
+                width: Math.min(760, parent.width); height: 312
+                x: (parent.width - width) / 2; y: parent.height - height - (root.soundOpen ? 0 : -24)
+                visible: opacity > 0.01; opacity: root.soundOpen ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 180 } }
+                Behavior on y { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                MouseArea { anchors.fill: parent }
+                Text { x: 20; y: 18; text: "Ajustar sonido"; color: "white"; font.pixelSize: 18; font.weight: Font.Bold }
+                Pill { x: parent.width - width - 16; y: 12; text: "✕"; pad: 22; onClicked: root.soundOpen = false }
                 Row {
-                    y: hero.topPH + 12; width: parent.width; height: hero.botH; spacing: 12
+                    x: 16; y: 56; width: parent.width - 32; height: 196; spacing: 12
                     readonly property real cw: (width - 24) / 3
                     Panel { width: parent.cw; height: parent.height
                         Text { x: 18; y: 16; text: "TONO"; color: Style.muted; font.pixelSize: 11; font.letterSpacing: 1.5; font.weight: Font.Bold }
@@ -243,22 +272,9 @@ Item {
                             Pill { text: "Marcar B"; width: (parent.parent.width - 40) / 2; onClicked: ui.markB() } }
                         Pill { x: 16; width: parent.width - 32; anchors.bottom: parent.bottom; anchors.bottomMargin: 12; text: "Borrar bucle"; onClicked: ui.clearLoop() } }
                 }
-                Pill { y: parent.height - 36; text: "Mantener ajustes al cambiar de canción"; active: ui.opts.keepSettings === true
+                Pill { x: 16; y: 264; text: "Mantener al cambiar de canción"; active: ui.opts.keepSettings === true
                     onClicked: ui.setOpt("keepSettings", !(ui.opts.keepSettings === true)) }
-                Text { anchors.right: parent.right; y: parent.height - 26; text: "[ ] tono · , . velocidad · A / B bucle"; color: Style.dim; font.pixelSize: 11 }
-            }
-            // letra: texto abierto sobre el cristal, sin caja
-            Item {
-                visible: root.wide
-                x: hero.width + 28; y: 0; width: parent.width - hero.width - 28; height: parent.height
-                Rectangle { anchors.fill: parent; radius: Style.radius; color: Qt.rgba(0, 0, 0, 0.55) }
-                Text { visible: fx.lines.length === 0; anchors.centerIn: parent; text: ui.hasTrack ? "Sin letra sincronizada" : "Elige una canción"
-                    color: Style.dim; font.pixelSize: 16 }
-                LyricsView {
-                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                    fontPx: Math.max(24, Math.min(40, width / 12))
-                    onPicked: function (line) { ui.seekLine(line) }
-                }
+                Text { x: parent.width - width - 18; y: 275; text: "[ ] tono · , . velocidad · A / B bucle"; color: Style.dim; font.pixelSize: 11; visible: parent.width > 620 }
             }
         }
 
