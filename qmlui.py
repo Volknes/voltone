@@ -36,7 +36,7 @@ class ThumbProvider(QQuickImageProvider):
             if have_thumb(vid):
                 img.load(str(thumb_path(vid)))
                 if not img.isNull():
-                    img = img.scaled(120, 120, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                    img = img.scaled(280, 280, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                      Qt.TransformationMode.SmoothTransformation)
                     w, h = img.width(), img.height()
                     s = min(w, h)

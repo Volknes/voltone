@@ -7,6 +7,10 @@ Item {
     property string pid: ""
     property bool isQueue: false
     property string emptyText: ""
+    property string emptyTitle: "Nada por aquí todavía"
+    property string emptyIcon: "library"
+    property string emptyAction: ""
+    signal emptyClicked()
     property bool editable: false
     property bool selectable: false
     property int selRow: -1
@@ -28,7 +32,7 @@ Item {
             required property var modelData
             required property int index
             readonly property bool cur: !tl.isQueue && ui.playingPid === tl.pid && ui.playingRow === modelData.i
-            width: lv.width; height: 58
+            width: lv.width; height: 66
             Rectangle {
                 anchors.fill: parent; anchors.margins: 3; radius: 12
                 color: row.cur ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.16) : (tl.selectable && tl.selRow === row.modelData.i ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.30) : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent"))
@@ -36,13 +40,30 @@ Item {
             }
             Rectangle { visible: row.cur; x: 3; y: 14; width: 3; height: parent.height - 28; radius: 2; color: fx.accent }
             Image {
-                id: th; x: 14; y: 8; width: 42; height: 42
+                id: th; x: 14; y: 7; width: 52; height: 52
                 source: "image://thumb/" + row.modelData.id + "?" + ui.thumbRev
-                sourceSize.width: 84; sourceSize.height: 84; cache: false; smooth: true
+                sourceSize.width: 104; sourceSize.height: 104; cache: false; smooth: true
                 Component.onCompleted: ui.needThumb(row.modelData.id)
             }
+            // barritas animadas sobre la canción que suena
+            Rectangle {
+                visible: row.cur; anchors.fill: th; radius: 9; color: "#99000000"
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 14; spacing: 3
+                    Repeater {
+                        model: [3, 12, 24]
+                        Rectangle {
+                            required property int modelData
+                            readonly property real lv: row.cur && fx.playing && fx.levels.length ? (fx.levels[modelData] || 0) : 0
+                            anchors.bottom: parent.bottom; width: 5; radius: 2.5; color: fx.accent
+                            height: 5 + 19 * Math.min(1, lv)
+                            Behavior on height { NumberAnimation { duration: 90 } }
+                        }
+                    }
+                }
+            }
             Column {
-                x: 68; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 68 - (tl.editable ? 108 : 90); spacing: 2
+                x: 80; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 80 - (tl.editable ? 108 : 90); spacing: 2
                 Text { width: parent.width; text: row.modelData.title; elide: Text.ElideRight; font.pixelSize: 15; font.weight: Font.DemiBold
                     color: row.cur ? fx.accent : Style.text }
                 Text { width: parent.width; text: row.modelData.artist; elide: Text.ElideRight; font.pixelSize: 12; color: Style.muted }
@@ -87,6 +108,9 @@ Item {
             }
         }
     }
-    Text { visible: lv.count === 0; anchors.centerIn: parent; text: tl.emptyText !== "" ? tl.emptyText : (tl.isQueue ? "La cola está vacía  ·  clic derecho en una canción para añadirla" : "Nada por aquí todavía")
-        color: Style.dim; font.pixelSize: 14 }
+    EmptyState {
+        visible: lv.count === 0; anchors.centerIn: parent; width: Math.min(440, parent.width - 24)
+        icon: tl.emptyIcon; title: tl.emptyTitle; hint: tl.emptyText; action: tl.emptyAction
+        onTriggered: tl.emptyClicked()
+    }
 }

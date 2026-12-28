@@ -39,6 +39,7 @@ Item {
         else if (e.key === Qt.Key_Period) { ui.setSpeed(Math.min(2.0, ui.opts.speed + 0.05)); e.accepted = true }
         else if (e.key === Qt.Key_A) { ui.markA(); e.accepted = true }
         else if (e.key === Qt.Key_B) { ui.markB(); e.accepted = true }
+        else if (e.key === Qt.Key_Slash && root.page === 0) { flt.focusInput(); e.accepted = true }
         else if (e.key === Qt.Key_F12) { ui.toggleDiag(); e.accepted = true }
         else if (e.key === Qt.Key_Right) { if (e.modifiers & Qt.ControlModifier) ui.nextTrack(); else ui.seek(fx.pos + 5); e.accepted = true }
         else if (e.key === Qt.Key_Left) { if (e.modifiers & Qt.ControlModifier) ui.prevTrack(); else ui.seek(Math.max(0, fx.pos - 5)); e.accepted = true }
@@ -108,7 +109,9 @@ Item {
                     color: root.page === index ? fx.accent : (nm.containsMouse ? "#1a1a1e" : "transparent")
                     border.width: root.page === index ? 0 : 1; border.color: nm.containsMouse ? Style.line : "transparent"
                     Behavior on color { ColorAnimation { duration: 160 } }
-                    Text { x: 20; anchors.verticalCenter: parent.verticalCenter; text: modelData
+                    Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: ["library", "now", "search", "playlists", "queue", "history"][index]
+                        color: root.page === index ? "#000" : Style.text2 }
+                    Text { x: 46; anchors.verticalCenter: parent.verticalCenter; text: modelData
                         color: root.page === index ? "#000" : Style.text2; font.pixelSize: 14; font.weight: root.page === index ? Font.Bold : Font.Medium }
                     MouseArea { id: nm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.page = index }
                 }
@@ -150,19 +153,22 @@ Item {
             width: parent.width; height: parent.height
             visible: opacity > 0.01; opacity: root.page === 0 ? 1 : 0
             y: root.page === 0 ? 0 : 18
+            scale: root.page === 0 ? 1 : 0.985
+            Behavior on scale { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             readonly property bool twoCol: width >= 760
+            readonly property bool vizOn: twoCol && height >= 560
             Item {
                 width: parent.width; height: parent.height
                 Panel {
                     id: vizPanel
-                    visible: libPage.twoCol
-                    width: parent.width; height: libPage.twoCol ? 110 : 0
+                    visible: libPage.vizOn
+                    width: parent.width; height: libPage.vizOn ? 110 : 0
                     Viz { anchors.fill: parent; anchors.margins: 20 }
                 }
                 Panel {
-                    y: libPage.twoCol ? vizPanel.height + 16 : 0; width: parent.width; height: parent.height - y
+                    y: libPage.vizOn ? vizPanel.height + 16 : 0; width: parent.width; height: parent.height - y
                     Text { x: 22; y: 18; text: ui.viewTitle !== "" ? ui.viewTitle : "Biblioteca"; color: "white"; font.pixelSize: 20; font.weight: Font.Bold
                         width: parent.width - 560; elide: Text.ElideRight }
                     Text { x: 23; y: 46; text: ui.library.length + " canciones  ·  clic derecho: añadir a la cola"; color: Style.muted; font.pixelSize: 11 }
@@ -173,7 +179,10 @@ Item {
                         onAccepted: function (t) { ui.addTrackLink(t); clear(); visible = false } }
                     TrackList { x: 12; y: addBox.visible ? 124 : 80; width: parent.width - 24; height: parent.height - y - 12; editable: true
                         model: ui.library; pid: ui.viewPid
-                        emptyText: ui.playlists.length === 0 ? "Aún no tienes playlists. Ve a «Playlists» y pega un enlace de YouTube o Spotify." : ""
+                        emptyTitle: ui.playlists.length === 0 ? "Tu biblioteca está vacía" : "No hay canciones para mostrar"
+                        emptyText: ui.playlists.length === 0 ? "Agregá una playlist de YouTube o Spotify, o importá un CSV." : "Abrí otra playlist o borrá el filtro."
+                        emptyAction: ui.playlists.length === 0 ? "Agregar playlist" : "Ver playlists"
+                        onEmptyClicked: root.page = 3
                         onActivated: function (r) { ui.playFrom(ui.viewPid, r) } }
                 }
             }
@@ -185,6 +194,8 @@ Item {
             width: parent.width; height: parent.height
             visible: opacity > 0.01; opacity: root.page === 1 ? 1 : 0
             y: root.page === 1 ? 0 : 18
+            scale: root.page === 1 ? 1 : 0.985
+            Behavior on scale { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Item {
@@ -257,7 +268,7 @@ Item {
                         Text { x: 0; width: parent.width; y: 34; horizontalAlignment: Text.AlignHCenter; text: Number(ui.opts.speed).toFixed(2) + "×"; color: "white"; font.pixelSize: 32; font.weight: Font.Bold }
                         Text { x: 0; width: parent.width; y: 74; horizontalAlignment: Text.AlignHCenter; text: "de la original"; color: Style.muted; font.pixelSize: 11 }
                         SeekBar { x: 18; y: 94; width: parent.width - 36; value: (ui.opts.speed - 0.5) / 1.5; onMoved: function (f) { ui.setSpeed(0.5 + f * 1.5) } }
-                        Row { x: 16; y: 116; spacing: 6
+                        Row { x: 16; y: 108; spacing: 6
                             Pill { text: "0.75×"; pad: 18; onClicked: ui.setSpeed(0.75) }
                             Pill { text: "1×"; pad: 18; onClicked: ui.setSpeed(1.0) }
                             Pill { text: "1.25×"; pad: 18; onClicked: ui.setSpeed(1.25) } }
@@ -283,14 +294,17 @@ Item {
             width: parent.width; height: parent.height
             visible: opacity > 0.01; opacity: root.page === 2 ? 1 : 0
             y: root.page === 2 ? 0 : 18
+            scale: root.page === 2 ? 1 : 0.985
+            Behavior on scale { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Field { id: sq; x: 20; y: 18; width: parent.width - 40 - 12 - sbtn.width; placeholder: "Ej: System of a Down Chop Suey…  (Enter para buscar)"; onAccepted: function (t) { ui.search(t) } }
             Pill { id: sbtn; x: parent.width - 20 - width; y: 20; text: "Buscar en YouTube"; solid: true; onClicked: ui.search(sq.text) }
-            Text { x: 0; y: 70; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: ui.searchStatus !== "" ? ui.searchStatus : "Reproduce una canción y aquí aparecerán recomendaciones similares."
+            Text { visible: ui.results.length > 0; x: 0; y: 70; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: ui.searchStatus !== "" ? ui.searchStatus : "Reproduce una canción y aquí aparecerán recomendaciones similares."
                 color: Style.muted; font.pixelSize: 12; elide: Text.ElideRight }
             TrackList { x: 12; y: 96; width: parent.width - 24; height: parent.height - 108
-                model: ui.results; pid: "search_temp"; onActivated: function (r) { ui.playFrom("search_temp", r) } }
+                model: ui.results; pid: "search_temp"; emptyIcon: "search"; emptyTitle: ui.searchStatus !== "" ? "Buscar en YouTube" : "Buscá algo para escuchar"; emptyText: ui.searchStatus !== "" ? ui.searchStatus : "Escribí una canción o un artista arriba y apretá Enter."
+                onActivated: function (r) { ui.playFrom("search_temp", r) } }
         }
 
         // ---- Playlists
@@ -298,6 +312,8 @@ Item {
             width: parent.width; height: parent.height
             visible: opacity > 0.01; opacity: root.page === 3 ? 1 : 0
             y: root.page === 3 ? 0 : 18
+            scale: root.page === 3 ? 1 : 0.985
+            Behavior on scale { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Panel {
@@ -317,28 +333,47 @@ Item {
             }
             Panel {
                 y: addP.height + 16; width: parent.width; height: parent.height - y
-                ListView {
+                GridView {
+                    id: plGrid
                     x: 12; y: 12; width: parent.width - 24; height: parent.height - 12 - 64
                     clip: true; model: ui.playlists; boundsBehavior: Flickable.StopAtBounds
+                    readonly property int cols: Math.max(2, Math.floor(width / 190))
+                    cellWidth: width / cols; cellHeight: cellWidth + 48
                     delegate: Item {
+                        id: card
                         required property var modelData
                         readonly property bool cur: ui.playingPid === modelData.pid
                         readonly property bool sel: root.selPid === modelData.pid
-                        width: ListView.view.width; height: 62
-                        Rectangle { anchors.fill: parent; anchors.margins: 3; radius: 14
-                            color: sel ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.20) : (cur ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.10) : (pm.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")) }
-                        Rectangle { visible: cur; x: 3; y: 16; width: 3; height: parent.height - 32; radius: 2; color: fx.accent }
-                        Image { x: 14; y: 8; width: 46; height: 46; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false
-                            source: modelData.thumb ? "image://thumb/" + modelData.thumb + "?" + ui.thumbRev : "" }
-                        Column { x: 72; anchors.verticalCenter: parent.verticalCenter; spacing: 3; width: parent.width - 90
-                            Text { width: parent.width; text: modelData.title; elide: Text.ElideRight; font.pixelSize: 15; font.weight: Font.DemiBold; color: cur ? fx.accent : Style.text }
-                            Text { text: (modelData.count > 0 ? modelData.count + " canciones" : "sin leer todavía")
-                                        + (modelData.local ? "  ·  local" : (modelData.edited ? "  ·  editada" : "")); font.pixelSize: 12; color: Style.muted } }
+                        width: plGrid.cellWidth; height: plGrid.cellHeight
+                        Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 16
+                            color: card.sel ? Qt.rgba(fx.accent.r, fx.accent.g, fx.accent.b, 0.22) : (pm.containsMouse ? Qt.rgba(1, 1, 1, 0.07) : "transparent")
+                            border.width: card.sel || card.cur ? 1 : 0; border.color: fx.accent }
+                        Rectangle {
+                            id: cov
+                            x: 14; y: 14; width: parent.width - 28; height: width; radius: 14; color: Style.surface; border.width: 1; border.color: Style.line
+                            scale: pm.containsMouse ? 1.03 : 1
+                            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                            Text { anchors.centerIn: parent; text: "♪"; color: Style.dim; font.pixelSize: parent.width / 3 }
+                            Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false
+                                source: card.modelData.thumb ? "image://thumb/" + card.modelData.thumb + "?" + ui.thumbRev : "" }
+                        }
+                        Text { x: 14; y: cov.height + 22; width: parent.width - 28; text: card.modelData.title; elide: Text.ElideRight
+                            font.pixelSize: 14; font.weight: Font.DemiBold; color: card.cur ? fx.accent : Style.text }
+                        Text { x: 14; y: cov.height + 42; width: parent.width - 28; elide: Text.ElideRight; font.pixelSize: 12; color: Style.muted
+                            text: (card.modelData.count > 0 ? card.modelData.count + " canciones" : "sin leer todavía")
+                                  + (card.modelData.local ? "  ·  local" : (card.modelData.edited ? "  ·  editada" : "")) }
                         MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: root.selPid = modelData.pid
-                            onDoubleClicked: { ui.openPlaylist(modelData.pid); root.page = 0 } }
+                            onClicked: root.selPid = card.modelData.pid
+                            onDoubleClicked: { ui.openPlaylist(card.modelData.pid); root.page = 0 } }
                     }
                 }
+                EmptyState {
+                    visible: plGrid.count === 0; anchors.centerIn: plGrid; width: Math.min(440, parent.width - 32)
+                    icon: "playlists"; title: "Todavía no hay playlists"
+                    hint: "Pegá arriba un enlace de YouTube o Spotify, o soltá un archivo .csv en la ventana."
+                }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 24
+                    text: "Doble clic para abrir"; color: Style.dim; font.pixelSize: 11; visible: parent.width > 760 && plGrid.count > 0 }
                 Row { x: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: 14; spacing: 10
                     Pill { text: "Abrir"; off: root.selPid === ""; onClicked: { ui.openPlaylist(root.selPid); root.page = 0 } }
                     Pill { text: "Renombrar"; off: root.selPid === ""; onClicked: { for (var k = 0; k < ui.playlists.length; k++) if (ui.playlists[k].pid === root.selPid) renameField.text = ui.playlists[k].title; root.renamePid = root.selPid; renameField.focusInput() } }
@@ -353,13 +388,16 @@ Item {
             width: parent.width; height: parent.height
             visible: opacity > 0.01; opacity: root.page === 4 ? 1 : 0
             y: root.page === 4 ? 0 : 18
+            scale: root.page === 4 ? 1 : 0.985
+            Behavior on scale { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Text { x: 22; y: 14; text: "Cola de reproducción"; color: "white"; font.pixelSize: 20; font.weight: Font.Bold }
             Text { x: 23; y: 44; text: ui.queue.length > 0 ? ui.queue.length + " en cola  ·  suena antes que el resto de la lista" : "Nada en cola"; color: Style.muted; font.pixelSize: 12 }
             Pill { anchors.right: parent.right; anchors.rightMargin: 20; y: 18; text: "Vaciar cola"; off: ui.queue.length === 0; onClicked: ui.clearQueue() }
             TrackList { id: qlist; x: 12; y: 76; width: parent.width - 24; height: parent.height - 76 - 100; isQueue: true; selectable: true
-                model: ui.queue; emptyText: "La cola está vacía.\nEn Biblioteca o Buscar, pulsa Q sobre una canción\n(o clic derecho) para encolarla."
+                model: ui.queue; emptyIcon: "queue"; emptyTitle: "La cola está vacía"; emptyText: "Hacé clic derecho sobre una canción para agregarla."
+                emptyAction: "Ir a Biblioteca"; onEmptyClicked: root.page = 0
                 onActivated: function (r) { ui.playQueue(r) } }
             Row { x: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: 44; spacing: 10
                 Pill { text: "Reproducir ahora"; solid: true; off: qlist.selRow < 0; onClicked: { ui.playQueue(qlist.selRow) } }
@@ -376,12 +414,15 @@ Item {
             width: parent.width; height: parent.height
             visible: opacity > 0.01; opacity: root.page === 5 ? 1 : 0
             y: root.page === 5 ? 0 : 18
+            scale: root.page === 5 ? 1 : 0.985
+            Behavior on scale { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Text { x: 22; y: 14; text: "Historial"; color: "white"; font.pixelSize: 20; font.weight: Font.Bold }
             Text { x: 23; y: 44; text: ui.history.length > 0 ? "Lo último que escuchaste" : "Aún no has escuchado nada"; color: Style.muted; font.pixelSize: 12 }
             Pill { anchors.right: parent.right; anchors.rightMargin: 20; y: 18; text: "Vaciar historial"; off: ui.history.length === 0; onClicked: ui.clearHistory() }
             TrackList { id: hlist; x: 12; y: 76; width: parent.width - 24; height: parent.height - 76 - 68; pid: "__hist"; selectable: true
+                emptyIcon: "history"; emptyTitle: "Sin historial todavía"; emptyText: "Las canciones que escuches van a aparecer acá."
                 model: ui.history; onActivated: function (r) { ui.playHistory(r) } }
             Row { x: 20; anchors.bottom: parent.bottom; anchors.bottomMargin: 14; spacing: 10
                 Pill { text: "Reproducir ahora"; solid: true; off: hlist.selRow < 0; onClicked: ui.playHistory(hlist.selRow) }
@@ -394,6 +435,8 @@ Item {
             width: parent.width; height: parent.height
             visible: opacity > 0.01; opacity: root.page === 6 ? 1 : 0
             y: root.page === 6 ? 0 : 18
+            scale: root.page === 6 ? 1 : 0.985
+            Behavior on scale { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Text { x: 24; y: 18; text: "Ajustes"; color: "white"; font.pixelSize: 24; font.weight: Font.Bold }

@@ -30,11 +30,12 @@ Item {
 
     // velo: más oscuro abajo, y se aclara un poco cuando la música sube
     Rectangle {
+        id: veil
         anchors.fill: parent
         readonly property real lift: 0.10 * Math.min(1.0, fx.hype * 1.8)
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, 0.48 - lift) }
-            GradientStop { position: 1.0; color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, 0.82 - lift) }
+            GradientStop { position: 0.0; color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, 0.48 - veil.lift) }
+            GradientStop { position: 1.0; color: Qt.rgba(5 / 255, 5 / 255, 8 / 255, 0.82 - veil.lift) }
         }
     }
 
