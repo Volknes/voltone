@@ -116,10 +116,12 @@ Item {
             Column { x: 62; y: 8; width: parent.width - 62; spacing: 2
                 Text { width: parent.width; text: ui.nowTitle !== "" ? ui.nowTitle : "Nada sonando"; color: "white"; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
                 Text { width: parent.width; text: ui.nowArtist; color: Style.muted; font.pixelSize: 11; elide: Text.ElideRight } }
-            Row { y: 62; anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
+            Row { y: 62; anchors.horizontalCenter: parent.horizontalCenter; spacing: 4
+                Btn { kind: "shuffle"; width: 30; active: ui.shuffle; onClicked: ui.toggleShuffle(); anchors.verticalCenter: parent.verticalCenter }
                 Btn { kind: "prev"; width: 34; onClicked: ui.prevTrack(); anchors.verticalCenter: parent.verticalCenter }
                 Btn { kind: fx.playing ? "pause" : "play"; big: true; width: 46; onClicked: ui.togglePause() }
-                Btn { kind: "next"; width: 34; onClicked: ui.nextTrack(); anchors.verticalCenter: parent.verticalCenter } }
+                Btn { kind: "next"; width: 34; onClicked: ui.nextTrack(); anchors.verticalCenter: parent.verticalCenter }
+                Btn { kind: "repeat"; width: 30; active: ui.repeat > 0; label: ui.repeat === 2 ? "1" : ""; onClicked: ui.cycleRepeat(); anchors.verticalCenter: parent.verticalCenter } }
             Row { y: 116; spacing: 8; width: parent.width
                 Btn { kind: "vol"; width: 30; active: ui.opts.muted === true; onClicked: ui.toggleMute(); anchors.verticalCenter: parent.verticalCenter }
                 SeekBar { width: parent.width - 38; anchors.verticalCenter: parent.verticalCenter; value: ui.volume / 100; onMoved: function (f) { ui.setVolume(Math.round(f * 100)) } } }
@@ -142,41 +144,22 @@ Item {
             Behavior on opacity { NumberAnimation { duration: Style.mid } }
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             readonly property bool twoCol: width >= 760
-            readonly property real lw: twoCol ? Math.min(340, width * 0.30) : 0
-            Panel {
-                visible: libPage.twoCol
-                width: libPage.lw; height: parent.height
-                Rectangle { id: lcov; x: 20; y: 20; width: parent.width - 40; height: width; radius: 16; color: Style.surface; clip: true
-                    Text { anchors.centerIn: parent; text: "♪"; color: Style.dim; font.pixelSize: parent.width / 4 }
-                    Image { anchors.fill: parent; source: fx.cover >= 0 ? "image://cover/" + fx.cover : ""; fillMode: Image.PreserveAspectCrop; smooth: true; cache: false
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.page = 1 } } }
-                Column { x: 20; y: lcov.y + lcov.height + 14; width: parent.width - 40; spacing: 2
-                    Text { width: parent.width; text: ui.nowArtist; color: Style.muted; font.pixelSize: 12; elide: Text.ElideRight }
-                    Text { width: parent.width; text: ui.nowTitle !== "" ? ui.nowTitle : "Nada sonando"; color: "white"; font.pixelSize: 20; font.weight: Font.Bold; elide: Text.ElideRight } }
-                Transport { x: 16; width: parent.width - 32; extras: false; y: lcov.y + lcov.height + 78 }
-                Grid { x: 20; columns: 2; spacing: 8; width: parent.width - 40
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 18
-                    readonly property real cw: (width - 8) / 2
-                    Pill { width: parent.cw; text: "Aleatorio"; active: ui.shuffle; onClicked: ui.toggleShuffle() }
-                    Pill { width: parent.cw; text: ui.repeat === 2 ? "Repetir 1" : "Repetir"; active: ui.repeat > 0; onClicked: ui.cycleRepeat() }
-                    Pill { width: parent.cw; text: "Silencio"; active: ui.opts.muted === true; onClicked: ui.toggleMute() }
-                    Pill { width: parent.cw; text: "Actualizar"; onClicked: ui.refreshView() } }
-            }
             Item {
-                x: libPage.lw + (libPage.twoCol ? 16 : 0); width: parent.width - x; height: parent.height
+                width: parent.width; height: parent.height
                 Panel {
                     id: vizPanel
                     visible: libPage.twoCol
-                    width: parent.width; height: libPage.twoCol ? 150 : 0
+                    width: parent.width; height: libPage.twoCol ? 110 : 0
                     Viz { anchors.fill: parent; anchors.margins: 20 }
                 }
                 Panel {
                     y: libPage.twoCol ? vizPanel.height + 16 : 0; width: parent.width; height: parent.height - y
                     Text { x: 22; y: 18; text: ui.viewTitle !== "" ? ui.viewTitle : "Biblioteca"; color: "white"; font.pixelSize: 20; font.weight: Font.Bold
-                        width: parent.width - 440; elide: Text.ElideRight }
+                        width: parent.width - 560; elide: Text.ElideRight }
                     Text { x: 23; y: 46; text: ui.library.length + " canciones  ·  clic derecho: añadir a la cola"; color: Style.muted; font.pixelSize: 11 }
                     Field { id: flt; x: parent.width - 24 - 180; y: 18; width: 180; placeholder: "Filtrar lista…  ( / )"; onTextChanged: ui.setFilter(text) }
-                    Pill { x: flt.x - 12 - width; y: 20; text: "＋ Añadir canción"; onClicked: addBox.visible = !addBox.visible }
+                    Pill { id: addBtn; x: flt.x - 12 - width; y: 20; text: "＋ Añadir canción"; onClicked: addBox.visible = !addBox.visible }
+                    Pill { x: addBtn.x - 10 - width; y: 20; text: "Actualizar"; onClicked: ui.refreshView() }
                     Field { id: addBox; visible: false; x: 22; y: 74; width: parent.width - 44; placeholder: "Pega un enlace de YouTube o escribe qué buscar…  (Enter)"
                         onAccepted: function (t) { ui.addTrackLink(t); clear(); visible = false } }
                     TrackList { x: 12; y: addBox.visible ? 124 : 80; width: parent.width - 24; height: parent.height - y - 12; editable: true
