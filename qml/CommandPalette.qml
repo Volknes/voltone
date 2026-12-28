@@ -8,7 +8,6 @@ Item {
     property int cur: 0
     signal goPage(int p)
     signal fullscreen()
-    signal lyrics()
     signal dismissed()
     anchors.fill: parent
     z: 300
@@ -32,7 +31,6 @@ Item {
         { t: "Silenciar", s: "Control", f: function () { ui.toggleMute() } },
         { t: "Me gusta: añadir o quitar la canción actual", s: "Control", f: function () { ui.toggleFavNow() } },
         { t: "Pantalla completa", s: "Vista", f: function () { pal.fullscreen() } },
-        { t: "Letra grande", s: "Vista", f: function () { pal.lyrics() } },
         { t: "Importar un CSV…", s: "Playlists", f: function () { ui.pickCsv() } }
     ]
 

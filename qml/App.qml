@@ -11,7 +11,6 @@ Item {
     readonly property real cx: sideW ? sideW + 32 : 16
     property string selPid: ""
     property bool volOpen: false
-    property bool lyrMode: false
     function showVol() { volOpen = true; volTimer.restart() }
     function bumpVol(d) { ui.setVolume(ui.volume + d); showVol() }
     readonly property real barH: 92
@@ -27,7 +26,6 @@ Item {
         if (e.key === Qt.Key_Space) { ui.togglePause(); e.accepted = true }
         else if (e.key === Qt.Key_F) { fs.open(); e.accepted = true }
         else if (e.key === Qt.Key_K && (e.modifiers & Qt.ControlModifier)) { pal.show(); e.accepted = true }
-        else if (e.key === Qt.Key_L) { root.lyrMode = !root.lyrMode; if (root.lyrMode) root.page = 1; e.accepted = true }
         else if (e.key === Qt.Key_V) { if (root.volOpen) root.volOpen = false; else root.showVol(); e.accepted = true }
         else if (root.volOpen && e.key === Qt.Key_Up) { root.bumpVol(5); e.accepted = true }
         else if (root.volOpen && e.key === Qt.Key_Down) { root.bumpVol(-5); e.accepted = true }
@@ -199,7 +197,6 @@ Item {
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Item {
                 id: hero
-                visible: !root.lyrMode
                 x: 0; y: 0; width: root.wide ? parent.width * 0.56 : parent.width; height: parent.height
                 readonly property real botH: 196
                 readonly property real topPH: Math.max(220, height - botH - 12 - 44 - 12)
@@ -229,7 +226,6 @@ Item {
                             Btn { kind: "next"; onClicked: ui.nextTrack(); anchors.verticalCenter: parent.verticalCenter } }
                         Flow { width: parent.width; spacing: 8
                             Pill { text: "Pantalla completa"; onClicked: fs.open() }
-                            Pill { text: "Letra grande"; active: root.lyrMode; onClicked: root.lyrMode = !root.lyrMode }
                             Pill { text: ui.favMap[ui.nowId] === true ? "♥  Me gusta" : "♡  Me gusta"; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() } }
                     }
                 }
@@ -270,57 +266,15 @@ Item {
             }
             // letra: texto abierto sobre el cristal, sin caja
             Item {
-                visible: root.wide || root.lyrMode
-                x: root.lyrMode ? 0 : hero.width + 28; y: 0; width: root.lyrMode ? parent.width : parent.width - hero.width - 28; height: parent.height
+                visible: root.wide
+                x: hero.width + 28; y: 0; width: parent.width - hero.width - 28; height: parent.height
                 Rectangle { anchors.fill: parent; radius: Style.radius; color: Qt.rgba(0, 0, 0, 0.55) }
-                Row { visible: root.lyrMode; anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 16; spacing: 8; z: 5
-                    Pill { text: ui.favMap[ui.nowId] === true ? "♥" : "♡"; pad: 22; active: ui.favMap[ui.nowId] === true; onClicked: ui.toggleFavNow() }
-                    Pill { text: "✕  Cerrar letra"; onClicked: root.lyrMode = false } }
-                Text { visible: root.lyrMode; x: 24; y: 18; width: parent.width - 300; text: ui.nowTitle + (ui.nowArtist !== "" ? "  ·  " + ui.nowArtist : "")
-                    color: Style.muted; font.pixelSize: 14; elide: Text.ElideRight }
                 Text { visible: fx.lines.length === 0; anchors.centerIn: parent; text: ui.hasTrack ? "Sin letra sincronizada" : "Elige una canción"
                     color: Style.dim; font.pixelSize: 16 }
-                ListView {
-                    id: lyr
-                    anchors.fill: parent; anchors.leftMargin: 8
-                    clip: true; interactive: false; model: fx.lines
-                    currentIndex: Math.max(0, fx.lineIdx)
-                    highlightRangeMode: ListView.StrictlyEnforceRange
-                    preferredHighlightBegin: height * 0.5 - 40; preferredHighlightEnd: height * 0.5 + 40
-                    highlightMoveDuration: 650; highlightMoveVelocity: -1
-                    readonly property real fontPx: root.lyrMode ? Math.max(30, Math.min(72, width / 13)) : Math.max(24, Math.min(44, width / 11))
-                    delegate: Item {
-                        id: lr
-                        required property int index
-                        required property string modelData
-                        readonly property bool cur: index === lyr.currentIndex && fx.lineIdx >= 0
-                        readonly property int d: Math.abs(index - Math.max(0, fx.lineIdx))
-                        readonly property var words: modelData.split(" ")
-                        readonly property real yy: y - lyr.contentY
-                        readonly property real edge: Math.max(0, Math.min(1, Math.min(yy + height, lyr.height - yy) / 110))
-                        width: lyr.width; height: fl.implicitHeight * 0.9 + 24
-                        opacity: (cur ? 1.0 : Math.max(0.10, 0.48 - d * 0.12)) * edge
-                        Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-                        Flow {
-                            id: fl
-                            y: 12; width: parent.width / 0.9
-                            transformOrigin: Item.TopLeft
-                            scale: lr.cur ? 0.9 + 0.03 * fx.kick : 0.76
-                            Behavior on scale { NumberAnimation { duration: 440; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-                            Repeater {
-                                model: lr.words
-                                Text {
-                                    required property int index
-                                    required property string modelData
-                                    readonly property real wp: lr.cur ? Math.max(0, Math.min(1, fx.lineFrac * lr.words.length - index))
-                                                                      : (lr.index < lyr.currentIndex ? 1 : 0)
-                                    text: modelData + " "; font.pixelSize: lyr.fontPx; font.weight: Font.Bold
-                                    color: root.mixc(Qt.rgba(1, 1, 1, 0.42), root.mixc(Qt.rgba(1, 1, 1, 1), fx.accent, 0.25), wp)
-                                }
-                            }
-                        }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ui.seekLine(lr.index) }
-                    }
+                LyricsView {
+                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                    fontPx: Math.max(24, Math.min(40, width / 12))
+                    onPicked: function (line) { ui.seekLine(line) }
                 }
             }
         }
@@ -573,7 +527,6 @@ Item {
     CommandPalette { id: pal
         onGoPage: function (p) { root.page = p }
         onFullscreen: fs.open()
-        onLyrics: { root.lyrMode = true; root.page = 1 }
         onDismissed: root.forceActiveFocus() }
     Focus { id: fs; anchors.fill: parent }
     Flames { anchors.fill: parent; enabled: false }

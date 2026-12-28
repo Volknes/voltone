@@ -153,7 +153,7 @@ Item {
     }
 
     // ---------------------------------------------------------------- letra
-    ListView {
+    LyricsView {
         id: lv
         visible: fs.hasLyrics
         x: fs.wide ? fs.width * 0.52 : fs.width * 0.09
@@ -162,56 +162,9 @@ Item {
         height: fs.wide ? fs.height * 0.86 : fs.height * 0.27
         Behavior on x { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
         Behavior on y { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
-        clip: true
-        interactive: false
-        model: fx.lines
-        currentIndex: Math.max(0, fx.lineIdx)
-        highlightRangeMode: ListView.StrictlyEnforceRange
-        preferredHighlightBegin: height * 0.5 - 50
-        preferredHighlightEnd: height * 0.5 + 50
-        highlightMoveDuration: 620
-        highlightMoveVelocity: -1
-        readonly property real fontPx: Math.max(22, Math.min(50, width / (fs.wide ? 12.5 : 15)))
-
-        delegate: Item {
-            id: row
-            required property int index
-            required property string modelData
-            readonly property bool cur: index === lv.currentIndex && fx.lineIdx >= 0
-            readonly property int d: Math.abs(index - Math.max(0, fx.lineIdx))
-            readonly property var words: modelData.split(" ")
-            readonly property real yy: y - lv.contentY
-            readonly property real edge: Math.max(0, Math.min(1, Math.min(yy + height, lv.height - yy) / 90))
-            width: lv.width
-            height: flow.implicitHeight * 0.9 + 26
-            opacity: (cur ? 1.0 : Math.max(0.10, 0.50 - d * 0.12)) * edge
-            Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-            Flow {
-                id: flow
-                y: 13
-                width: parent.width / 0.9
-                transformOrigin: Item.TopLeft
-                scale: row.cur ? 0.9 : 0.78
-                Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
-                Repeater {
-                    model: row.words
-                    Text {
-                        required property int index
-                        required property string modelData
-                        readonly property real wp: row.cur ? Math.max(0, Math.min(1, fx.lineFrac * row.words.length - index))
-                                                           : (row.index < lv.currentIndex ? 1 : 0)
-                        text: modelData + " "
-                        font.pixelSize: lv.fontPx
-                        font.weight: Font.Bold
-                        color: fs.mixc(Qt.rgba(1, 1, 1, 0.42), fs.mixc(Qt.rgba(1, 1, 1, 1), fx.accent, 0.22), wp)
-                    }
-                }
-            }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: fx.seekLine(row.index)
-            }
-        }
+        fontPx: Math.max(22, Math.min(50, width / (fs.wide ? 12.5 : 15)))
+        fadeH: 90
+        onPicked: function (line) { fx.seekLine(line) }
     }
 
     Text {
