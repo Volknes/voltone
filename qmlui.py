@@ -81,11 +81,16 @@ class UiBridge(QObject):
     hasTrackChanged = Signal()
     optsChanged = Signal()
     firstRunChanged = Signal()
+    favMapChanged = Signal()
+    nowIdChanged = Signal()
+    toastShow = Signal(str)
     historyChanged = Signal()
     accentNamesChanged = Signal()
 
     nowTitle = _P("nowTitle", str, nowTitleChanged)
     nowArtist = _P("nowArtist", str, nowArtistChanged)
+    nowId = _P("nowId", str, nowIdChanged)
+    favMap = _P("favMap", "QVariantMap", favMapChanged)
     volume = _P("volume", int, volumeChanged)
     shuffle = _P("shuffle", bool, shuffleChanged)
     repeat = _P("repeat", int, repeatChanged)
@@ -110,7 +115,7 @@ class UiBridge(QObject):
         super().__init__()
         self.app = app
         self._v = {
-            "nowTitle": "", "nowArtist": "", "volume": 70, "shuffle": False, "repeat": 0,
+            "nowTitle": "", "nowArtist": "", "nowId": "", "favMap": {}, "volume": 70, "shuffle": False, "repeat": 0,
             "library": [], "viewTitle": "", "playlists": [], "queue": [], "results": [],
             "status": "", "searchStatus": "", "playingRow": -1, "playingPid": "", "viewPid": "",
             "thumbRev": 0, "hasTrack": False, "opts": {}, "firstRun": False, "history": [], "accentNames": [],
@@ -208,6 +213,7 @@ class UiBridge(QObject):
         pl = self.app.ctl.playlists.get(pid)
         if pl and 0 <= row < len(pl["entries"]):
             self.app.ctl.queue_add(pl["entries"][row])
+            self.toastShow.emit("Añadida a la cola")
             self.app.refresh_models(force=True)
 
     @Slot(int)
@@ -281,6 +287,46 @@ class UiBridge(QObject):
         self.app.ctl.user_queue.clear()
         self.app.ctl.save_library()
         self.app.refresh_models(force=True)
+
+    @Slot()
+    def toggleFavNow(self):
+        c = self.app.ctl
+        i = c.current_idx
+        if 0 <= i < len(c.entries):
+            self._fav(c.entries[i])
+
+    @Slot(str)
+    def toggleFav(self, vid):
+        e = self.app.ctl.find_entry(vid)
+        if e:
+            self._fav(e)
+
+    def _fav(self, entry):
+        added = self.app.ctl.toggle_favorite(entry)
+        if added is not None:
+            self.toastShow.emit(("♥  Añadida a «Me gusta»" if added else "Quitada de «Me gusta»"))
+        self.app.refresh_models(force=True)
+
+    @Slot(str, result="QVariantList")
+    def searchAll(self, q):
+        toks = [t for t in q.lower().split() if t]
+        out = []
+        if not toks:
+            return out
+        for pid, pl in self.app.ctl.playlists.items():
+            if pid in ("search_temp", "rec_temp"):
+                continue
+            for i, e in enumerate(pl.get("entries", [])):
+                hay = f"{e.get('title', '')} {e.get('channel', '')}".lower()
+                if all(t in hay for t in toks):
+                    out.append({"pid": pid, "i": i, "title": e.get("title", ""), "artist": e.get("channel", "")})
+                    if len(out) >= 14:
+                        return out
+        return out
+
+    @Slot(str)
+    def toast(self, text):
+        self.toastShow.emit(text)
 
     @Slot(str)
     def hoverResolve(self, vid):
@@ -555,6 +601,11 @@ class QmlApp(QObject):
             u._set("viewPid", vp)
             u._set("viewTitle", view["title"] if view else "")
             u._set("library", self._rows(view["entries"], u.filter) if view else [])
+        fp = c.playlists.get(c.FAV_PID)
+        fsig = (len(fp["entries"]), int(fp.get("rev", 0))) if fp else (0, 0)
+        if force or fsig != self._sig.get("fav"):
+            self._sig["fav"] = fsig
+            u._set("favMap", {e["id"]: True for e in fp["entries"] if e.get("id")} if fp else {})
         pls = [(pid, p["title"], len(p["entries"]), bool(p.get("local")), bool(p.get("edited")),
                 (p["entries"][0]["id"] if p["entries"] else ""))
                for pid, p in c.playlists.items() if pid not in ("search_temp", "rec_temp")]
@@ -598,6 +649,7 @@ class QmlApp(QObject):
             artist, title = c.entries[idx].get("channel", ""), c.entries[idx].get("title", "")
         self.ui._set("nowTitle", title)
         self.ui._set("nowArtist", artist)
+        self.ui._set("nowId", c.entries[idx]["id"])
         b._set("fsTitle", title)
         b._set("fsArtist", artist)
         b._set("lineIdx", -1)
@@ -724,7 +776,15 @@ class QmlApp(QObject):
                 u._set("volume", int(vol))
             u._set("playingRow", c.current_idx if c.q_pid == c.view_pid else (c.current_idx if c.q_pid else -1))
             u._set("playingPid", c.q_pid or "")
-            u._set("status", c.pl_status.text() if hasattr(c, "pl_status") else "")
+            st = c.pl_status.text() if hasattr(c, "pl_status") else ""
+            u._set("status", st)
+            if st and st != getattr(self, "_last_pl", ""):
+                u.toastShow.emit(st)
+            self._last_pl = st
+            sx = str(getattr(c, "state_text", "") or "")
+            if sx != getattr(self, "_last_sx", "") and sx.startswith(("No se pudo", "Tarda", "Varios errores")):
+                u.toastShow.emit(sx)
+            self._last_sx = sx
             u._set("searchStatus", c.search_status.text() if hasattr(c, "search_status") else "")
             self.refresh_models()
             self.refresh_opts()

@@ -11,6 +11,7 @@ Item {
     readonly property real cx: sideW ? sideW + 32 : 16
     property string selPid: ""
     property bool volOpen: false
+    property bool lyrMode: false
     function showVol() { volOpen = true; volTimer.restart() }
     function bumpVol(d) { ui.setVolume(ui.volume + d); showVol() }
     readonly property real barH: 92
@@ -25,6 +26,8 @@ Item {
     Keys.onPressed: function (e) {
         if (e.key === Qt.Key_Space) { ui.togglePause(); e.accepted = true }
         else if (e.key === Qt.Key_F) { fs.open(); e.accepted = true }
+        else if (e.key === Qt.Key_K && (e.modifiers & Qt.ControlModifier)) { pal.show(); e.accepted = true }
+        else if (e.key === Qt.Key_L) { root.lyrMode = !root.lyrMode; if (root.lyrMode) root.page = 1; e.accepted = true }
         else if (e.key === Qt.Key_V) { if (root.volOpen) root.volOpen = false; else root.showVol(); e.accepted = true }
         else if (root.volOpen && e.key === Qt.Key_Up) { root.bumpVol(5); e.accepted = true }
         else if (root.volOpen && e.key === Qt.Key_Down) { root.bumpVol(-5); e.accepted = true }
@@ -196,6 +199,7 @@ Item {
             Behavior on y { NumberAnimation { duration: Style.slow; easing.type: Easing.OutCubic } }
             Item {
                 id: hero
+                visible: !root.lyrMode
                 x: 0; y: 0; width: root.wide ? parent.width * 0.56 : parent.width; height: parent.height
                 readonly property real botH: 196
                 readonly property real topPH: Math.max(220, height - botH - 12 - 44 - 12)
@@ -223,7 +227,10 @@ Item {
                             Btn { kind: "prev"; onClicked: ui.prevTrack(); anchors.verticalCenter: parent.verticalCenter }
                             Btn { kind: fx.playing ? "pause" : "play"; big: true; onClicked: ui.togglePause() }
                             Btn { kind: "next"; onClicked: ui.nextTrack(); anchors.verticalCenter: parent.verticalCenter } }
-                        Pill { text: "Pantalla completa"; onClicked: fs.open() }
+                        Row { spacing: 8
+                            Pill { text: "Pantalla completa"; onClicked: fs.open() }
+                            Pill { text: "Letra grande"; active: root.lyrMode; onClicked: root.lyrMode = !root.lyrMode }
+                            Pill { text: ui.favMap[ui.nowId] === true ? "♥  Me gusta" : "♡  Me gusta"; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() } }
                     }
                 }
                 Row {
@@ -263,9 +270,14 @@ Item {
             }
             // letra: texto abierto sobre el cristal, sin caja
             Item {
-                visible: root.wide
-                x: hero.width + 28; y: 0; width: parent.width - hero.width - 28; height: parent.height
+                visible: root.wide || root.lyrMode
+                x: root.lyrMode ? 0 : hero.width + 28; y: 0; width: root.lyrMode ? parent.width : parent.width - hero.width - 28; height: parent.height
                 Rectangle { anchors.fill: parent; radius: Style.radius; color: Qt.rgba(0, 0, 0, 0.55) }
+                Row { visible: root.lyrMode; anchors.top: parent.top; anchors.right: parent.right; anchors.margins: 16; spacing: 8; z: 5
+                    Pill { text: ui.favMap[ui.nowId] === true ? "♥" : "♡"; pad: 22; active: ui.favMap[ui.nowId] === true; onClicked: ui.toggleFavNow() }
+                    Pill { text: "✕  Cerrar letra"; onClicked: root.lyrMode = false } }
+                Text { visible: root.lyrMode; x: 24; y: 18; width: parent.width - 300; text: ui.nowTitle + (ui.nowArtist !== "" ? "  ·  " + ui.nowArtist : "")
+                    color: Style.muted; font.pixelSize: 14; elide: Text.ElideRight }
                 Text { visible: fx.lines.length === 0; anchors.centerIn: parent; text: ui.hasTrack ? "Sin letra sincronizada" : "Elige una canción"
                     color: Style.dim; font.pixelSize: 16 }
                 ListView {
@@ -276,7 +288,7 @@ Item {
                     highlightRangeMode: ListView.StrictlyEnforceRange
                     preferredHighlightBegin: height * 0.5 - 40; preferredHighlightEnd: height * 0.5 + 40
                     highlightMoveDuration: 650; highlightMoveVelocity: -1
-                    readonly property real fontPx: Math.max(24, Math.min(44, width / 11))
+                    readonly property real fontPx: root.lyrMode ? Math.max(30, Math.min(72, width / 13)) : Math.max(24, Math.min(44, width / 11))
                     delegate: Item {
                         id: lr
                         required property int index
@@ -293,7 +305,7 @@ Item {
                             id: fl
                             y: 12; width: parent.width / 0.9
                             transformOrigin: Item.TopLeft
-                            scale: lr.cur ? 0.9 : 0.76
+                            scale: lr.cur ? 0.9 + 0.03 * fx.kick : 0.76
                             Behavior on scale { NumberAnimation { duration: 440; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                             Repeater {
                                 model: lr.words
@@ -557,6 +569,12 @@ Item {
                 Chip { required property string modelData; required property int index; text: modelData; selected: root.page === index; onClicked: root.page = index } } }
     }
 
+    Toast { }
+    Palette { id: pal
+        onGoPage: function (p) { root.page = p }
+        onFullscreen: fs.open()
+        onLyrics: { root.lyrMode = true; root.page = 1 }
+        onDismissed: root.forceActiveFocus() }
     Focus { id: fs; anchors.fill: parent }
     Flames { anchors.fill: parent; enabled: false }
 }

@@ -2285,6 +2285,27 @@ class Player(QMainWindow):
                 return self._normalize_entry(h)
         return None
 
+    FAV_PID = "favoritos"
+
+    def toggle_favorite(self, entry):
+        """Añade o quita una canción de «Me gusta». Devuelve True si quedó añadida, False si se quitó."""
+        vid = (entry or {}).get("id")
+        if not vid:
+            return None
+        pl = self.playlists.get(self.FAV_PID)
+        if pl is None:
+            pl = {"id": self.FAV_PID, "title": "Me gusta", "url": "", "local": True, "entries": [], "rev": 1}
+            self.playlists[self.FAV_PID] = pl
+            self.refresh_playlist_list(keep_selection=True)
+        for row, e in enumerate(pl["entries"]):
+            if e.get("id") == vid:
+                del pl["entries"][row]
+                self._touch_playlist(pl)
+                self._after_playlist_change(self.FAV_PID)
+                return False
+        self.add_entries_to_playlist(self.FAV_PID, [entry])
+        return True
+
     def _new_local_pid(self):
         pid = f"local_{int(time.time() * 1000)}"
         while pid in self.playlists:

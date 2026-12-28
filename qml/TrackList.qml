@@ -47,6 +47,11 @@ Item {
                     color: row.cur ? fx.accent : Style.text }
                 Text { width: parent.width; text: row.modelData.artist; elide: Text.ElideRight; font.pixelSize: 12; color: Style.muted }
             }
+            Text { id: heart; anchors.right: parent.right; anchors.rightMargin: (tl.editable ? 102 : (tl.isQueue ? 52 : 18)) + 52; anchors.verticalCenter: parent.verticalCenter
+                readonly property bool fav: ui.favMap[row.modelData.id] === true
+                visible: fav || ma.containsMouse
+                text: fav ? "♥" : "♡"; font.pixelSize: 17; color: fav ? fx.accent : Style.dim
+                MouseArea { anchors.fill: parent; anchors.margins: -8; cursorShape: Qt.PointingHandCursor; onClicked: ui.toggleFav(row.modelData.id) } }
             Text { anchors.right: parent.right; anchors.rightMargin: tl.editable ? 102 : (tl.isQueue ? 52 : 18); anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.dur; color: Style.dim; font.pixelSize: 12 }
             Btn {
