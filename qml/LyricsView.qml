@@ -27,7 +27,6 @@ ListView {
         readonly property bool past: index < view.currentIndex
         readonly property bool pause: modelData === "♪"
         readonly property int d: Math.abs(index - view.currentIndex)
-        readonly property var words: modelData.split(" ")
         readonly property real yy: y - view.contentY
         readonly property real edge: Math.max(0, Math.min(1, Math.min(yy + height, view.height - yy) / view.fadeH))
         // avance de la línea, suavizado
@@ -35,7 +34,7 @@ ListView {
         Behavior on f { NumberAnimation { duration: 110 } }
 
         width: view.width
-        height: (pause ? view.fontPx * 1.2 : flow.implicitHeight * 0.9) + view.fontPx * 0.7
+        height: (pause ? view.fontPx * 1.2 : txt.implicitHeight * 0.96) + view.fontPx * 0.7
         opacity: (cur ? 1.0 : Math.max(0.10, (past ? 0.34 : 0.55) - d * 0.11)) * edge
         Behavior on opacity { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
 
@@ -64,45 +63,19 @@ ListView {
             }
         }
 
-        Flow {
-            id: flow
+        // La letra solo trae el tiempo de cada línea: se enciende la línea entera, sin adivinar palabras.
+        Text {
+            id: txt
             visible: !row.pause
             x: 20; y: view.fontPx * 0.35
             width: (row.width - 24) / 0.96
+            text: row.modelData; wrapMode: Text.WordWrap
+            font.pixelSize: view.fontPx; font.weight: Font.Bold
+            color: row.cur ? "white" : Qt.rgba(1, 1, 1, 0.6)
+            Behavior on color { ColorAnimation { duration: 280 } }
             transformOrigin: Item.Left
-            scale: row.cur ? 0.96 + 0.015 * fx.kick : 0.78
-            Behavior on scale { NumberAnimation { duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.1 } }
-            Repeater {
-                model: row.words
-                Item {
-                    id: word
-                    required property int index
-                    required property string modelData
-                    // las palabras largas tardan más que las cortas
-                    readonly property real start: row.words.slice(0, index).join(" ").length + (index ? 1 : 0)
-                    readonly property real wp: Math.max(0, Math.min(1, (row.f * row.modelData.length - start) / Math.max(1, modelData.length)))
-                    readonly property bool singing: row.cur && wp > 0 && wp < 1
-                    width: base.implicitWidth; height: base.implicitHeight
-                    Item {
-                        width: parent.width; height: parent.height
-                        y: word.singing ? -view.fontPx * 0.07 : 0
-                        Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                        Text {
-                            id: base
-                            text: word.modelData + " "; font.pixelSize: view.fontPx; font.weight: Font.Bold
-                            color: Qt.rgba(1, 1, 1, 0.38)
-                        }
-                        Item {          // la parte ya cantada, rellenando de izquierda a derecha
-                            width: base.implicitWidth * word.wp; height: parent.height; clip: true
-                            Text {
-                                text: base.text; font: base.font
-                                color: view.mixc(Qt.rgba(1, 1, 1, 1), fx.accent, word.singing ? 0.6 : 0.15)
-                                Behavior on color { ColorAnimation { duration: 250 } }
-                            }
-                        }
-                    }
-                }
-            }
+            scale: row.cur ? 0.96 : 0.82
+            Behavior on scale { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: view.picked(row.index) }
     }
