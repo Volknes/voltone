@@ -227,7 +227,7 @@ Item {
                             Btn { kind: "prev"; onClicked: ui.prevTrack(); anchors.verticalCenter: parent.verticalCenter }
                             Btn { kind: fx.playing ? "pause" : "play"; big: true; onClicked: ui.togglePause() }
                             Btn { kind: "next"; onClicked: ui.nextTrack(); anchors.verticalCenter: parent.verticalCenter } }
-                        Row { spacing: 8
+                        Flow { width: parent.width; spacing: 8
                             Pill { text: "Pantalla completa"; onClicked: fs.open() }
                             Pill { text: "Letra grande"; active: root.lyrMode; onClicked: root.lyrMode = !root.lyrMode }
                             Pill { text: ui.favMap[ui.nowId] === true ? "♥  Me gusta" : "♡  Me gusta"; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() } }
@@ -570,7 +570,7 @@ Item {
     }
 
     Toast { }
-    Palette { id: pal
+    CommandPalette { id: pal
         onGoPage: function (p) { root.page = p }
         onFullscreen: fs.open()
         onLyrics: { root.lyrMode = true; root.page = 1 }
