@@ -40,6 +40,7 @@ Item {
         else if (e.key === Qt.Key_A) { ui.markA(); e.accepted = true }
         else if (e.key === Qt.Key_B) { ui.markB(); e.accepted = true }
         else if (e.key === Qt.Key_Slash && root.page === 0) { flt.focusInput(); e.accepted = true }
+        else if (e.key === Qt.Key_Escape && ui.update.version !== undefined) { ui.updateDismiss(); e.accepted = true }
         else if (e.key === Qt.Key_F12) { ui.toggleDiag(); e.accepted = true }
         else if (e.key === Qt.Key_Right) { if (e.modifiers & Qt.ControlModifier) ui.nextTrack(); else ui.seek(fx.pos + 5); e.accepted = true }
         else if (e.key === Qt.Key_Left) { if (e.modifiers & Qt.ControlModifier) ui.prevTrack(); else ui.seek(Math.max(0, fx.pos - 5)); e.accepted = true }
@@ -221,10 +222,13 @@ Item {
                     Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: ui.status !== "" ? ui.status : ui.nowArtist
                         color: root.mixc(Qt.rgba(1, 1, 1, 0.65), fx.accent, 0.35); font.pixelSize: 14; elide: Text.ElideRight }
                     Transport { width: parent.width; large: true; topPadding: 4 }
-                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
-                        Pill { text: ui.favMap[ui.nowId] === true ? "♥" : "♡"; pad: 22; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() }
-                        Pill { visible: !root.wide; text: "Sonido"; onClicked: root.soundOpen = true }
-                        Pill { text: "Pantalla completa"; onClicked: fs.open() } }
+                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 22; bottomPadding: 16
+                        IconBtn { icon: ui.favMap[ui.nowId] === true ? "heartFull" : "heart"; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack
+                            tip: ui.favMap[ui.nowId] === true ? "Quitar de Me gusta" : "Me gusta"; onClicked: ui.toggleFavNow() }
+                        IconBtn { icon: "download"; busy: ui.mp3State !== ""; off: !ui.hasTrack
+                            tip: ui.mp3State !== "" ? ui.mp3State : "Descargar MP3"; onClicked: ui.saveMp3() }
+                        IconBtn { icon: "sliders"; visible: !root.wide; tip: "Sonido"; onClicked: root.soundOpen = true }
+                        IconBtn { icon: "expand"; tip: "Pantalla completa"; onClicked: fs.open() } }
                 }
             }
             // columna derecha: letra o sonido
@@ -541,6 +545,13 @@ Item {
                 Chip { required property string modelData; required property int index; text: modelData; selected: root.page === index; onClicked: root.page = index } } }
     }
 
+    UpdateDialog { anchors.fill: parent; z: 90 }
+    Rectangle {          // aviso fijo mientras no hay internet
+        visible: ui.offline; z: 70
+        anchors.horizontalCenter: parent.horizontalCenter; y: 10
+        width: offT.implicitWidth + 32; height: 32; radius: 16; color: "#e6201a12"; border.width: 1; border.color: "#80e0a040"
+        Text { id: offT; anchors.centerIn: parent; text: "Sin conexión · sigo cuando vuelva internet"; color: "#f2c879"; font.pixelSize: 13 }
+    }
     Toast { }
     CommandPalette { id: pal
         onGoPage: function (p) { root.page = p }

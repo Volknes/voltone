@@ -1,6 +1,6 @@
 # Política de privacidad / Privacy Policy
 
-**Última actualización / Last updated:** 2026-12-27
+**Última actualización / Last updated:** 2026-12-30
 
 ## Español
 
@@ -19,7 +19,7 @@ Para funcionar, la aplicación se conecta directamente desde tu equipo a servici
 - **YouTube** (vía `yt-dlp`): para buscar y reproducir audio y descargar miniaturas.
 - **LRCLIB**: para obtener letras sincronizadas.
 - **Spotify** (páginas públicas): solo si importas una playlist de Spotify con un enlace, para leer los nombres de las canciones.
-- **GitHub**: solo si descargas la aplicación desde allí.
+- **GitHub**: al abrir, la aplicación consulta si hay una versión nueva; descarga la actualización solo si la aceptas.
 
 Estos servicios pueden registrar tu dirección IP y tus solicitudes según sus propias políticas de privacidad.
 
@@ -54,7 +54,7 @@ To work, the app connects directly from your computer to third-party services:
 - **YouTube** (through `yt-dlp`): to search and play audio and download thumbnails.
 - **LRCLIB**: to fetch synced lyrics.
 - **Spotify** (public pages): only if you import a Spotify playlist by link, to read the track names.
-- **GitHub**: only if you download the app from there.
+- **GitHub**: on startup the app checks whether a newer version exists; it downloads the update only if you accept.
 
 These services may log your IP address and requests under their own privacy policies.
 

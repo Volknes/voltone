@@ -4,6 +4,7 @@ Un único YoutubeDL persistente (conserva cachés de reproductor), una caché de
 la siguiente canción: así cambiar de pista es casi instantáneo."""
 import json
 import os
+import queue
 import shutil
 import threading
 import time
@@ -19,9 +20,14 @@ _TTL = 4 * 3600          # las URLs de googlevideo caducan en ~6 h
 _lock = threading.Lock()
 _cache = {}              # vid -> (url, user_agent, t)
 _inflight = {}           # vid -> Event
-_urgent = ThreadPoolExecutor(max_workers=2, thread_name_prefix="stream-now")   # la canción que se acaba de elegir
-_bg = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-bg")         # precargas, descargas, calentamiento
-_tls = threading.local()                  # un YoutubeDL por hilo (no es seguro compartirlo)
+_urgent = ThreadPoolExecutor(max_workers=4, thread_name_prefix="stream-now")   # la canción que se acaba de elegir
+_bg = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-bg")         # resolver las siguientes
+_dl = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-dl")         # descargar la siguiente
+# YoutubeDL ya creados: cada uno lo usa un solo hilo a la vez y después queda «caliente» para el próximo
+_pool = {True: queue.LifoQueue(), False: queue.LifoQueue()}
+errors = {}                               # vid -> último error al resolver
+_wanted = 0                               # número del último pedido urgente
+_fast_fails, _fast_off_until = 0, 0.0
 _nofast = set()                           # canciones donde el cliente rápido falló
 
 
@@ -84,13 +90,15 @@ def _opts(fast=False):
     return o
 
 
-def _get_ydl(fast=False):
-    attr = "fast" if fast else "std"
-    y = getattr(_tls, attr, None)
-    if y is None:
+def _extract(vid_url, fast):
+    try:
+        y = _pool[fast].get_nowait()
+    except queue.Empty:
         y = yt_dlp.YoutubeDL(_opts(fast))
-        setattr(_tls, attr, y)
-    return y
+    try:
+        return y.extract_info(vid_url, download=False)
+    finally:
+        _pool[fast].put(y)
 
 
 def cached(vid):
@@ -117,25 +125,36 @@ def resolve(vid):
         if hit:
             return hit
         raise RuntimeError("no se pudo resolver")
+    global _fast_fails, _fast_off_until
     try:
         t0 = time.time()
         url = ua = None
         err = None
-        for fast in ([False] if vid in _nofast else [True, False]):
+        skip_fast = vid in _nofast or time.time() < _fast_off_until
+        for fast in ([False] if skip_fast else [True, False]):
             try:
-                info = _get_ydl(fast).extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+                info = _extract(f"https://www.youtube.com/watch?v={vid}", fast)
                 url = info.get("url")
                 if not url:
                     raise RuntimeError("sin URL de audio")
                 ua = (info.get("http_headers") or {}).get("User-Agent", "")
                 _log(f"{vid} resuelto en {time.time() - t0:.1f}s ({'rápido' if fast else 'normal'})")
+                if fast:
+                    _fast_fails = 0
+                elif not skip_fast:                       # el rápido falló y el normal no
+                    _fast_fails += 1
+                    if _fast_fails >= 3:                  # está roto: no perder ese tiempo en cada canción
+                        _fast_fails, _fast_off_until = 0, time.time() + 1800
+                        _log("modo rápido desactivado por 30 min")
                 break
             except Exception as e:
                 err = e
                 _log(f"{vid} falló ({'rápido' if fast else 'normal'}) tras {time.time() - t0:.1f}s: {str(e)[:120]}")
                 url = None
         if not url:
+            errors[vid] = str(err or "sin URL de audio")
             raise err or RuntimeError("sin URL de audio")
+        errors.pop(vid, None)
         with _lock:
             _cache[vid] = (url, ua, time.time())
         _save_disk()
@@ -169,7 +188,7 @@ def forget(vid):
 
 
 def _download(vid, url, ua):
-    """Baja el audio por trozos (como hace yt-dlp) y lo deja en la caché de audio."""
+    """Deja el audio en la caché de audio."""
     if local(vid):
         return
     try:
@@ -177,11 +196,21 @@ def _download(vid, url, ua):
         old = sorted(_AUDIO.glob("*.*"), key=lambda f: f.stat().st_mtime)
         for f in old[:max(0, len(old) - _MAX_FILES + 1)]:
             f.unlink()
+    except Exception:
+        pass
+    download_to(vid, url, ua, _AUDIO)
+
+
+def download_to(vid, url, ua, folder):
+    """Baja el audio por trozos (como hace yt-dlp). Devuelve la ruta del archivo, o None si falló."""
+    part = None
+    try:
+        folder = Path(folder)
         ext = "webm"
         for e in ("mime=audio%2Fmp4", "mime=audio/mp4"):
             if e in url:
                 ext = "m4a"
-        part = _AUDIO / f"{vid}.{ext}.part"
+        part = folder / f"{vid}.{ext}.part"
         pos, chunk, total = 0, 4 << 20, None
         with open(part, "wb") as out:
             while total is None or pos < total:
@@ -198,14 +227,16 @@ def _download(vid, url, ua):
                 if total is None:
                     break
         if total is not None and pos >= total:
-            os.replace(part, _AUDIO / f"{vid}.{ext}")
-        else:
-            part.unlink()
-    except Exception:
+            os.replace(part, folder / f"{vid}.{ext}")
+            return str(folder / f"{vid}.{ext}")
+        part.unlink()
+    except Exception as e:
+        _log(f"{vid} no se pudo descargar: {str(e)[:120]}")
         try:
             part.unlink()
         except Exception:
             pass
+    return None
 
 
 def prefetch(vid, download=False):
@@ -218,7 +249,7 @@ def prefetch(vid, download=False):
         try:
             url, ua = resolve(vid)
             if download:
-                _download(vid, url, ua)
+                _dl.submit(_download, vid, url, ua)       # no frena la resolución de las otras
         except Exception:
             pass
     _bg.submit(run)
@@ -228,16 +259,22 @@ def warmup():
     """Al arrancar: inicia yt-dlp y el intérprete de JS para que la primera canción real no pague ese coste."""
     def run():
         try:
-            _get_ydl(True).extract_info("https://www.youtube.com/watch?v=jNQXAC9IVRw", download=False)
+            _extract("https://www.youtube.com/watch?v=jNQXAC9IVRw", True)
         except Exception:
             pass
-    _urgent.submit(run)
-    _urgent.submit(run)
+    for _ in range(2):                                    # en hilos aparte: no hace esperar a la primera canción
+        threading.Thread(target=run, daemon=True).start()
 
 
 def resolve_async(vid, callback):
     """callback(vid, url, ua) en un hilo de trabajo; url == '' si falla."""
+    global _wanted
+    _wanted += 1
+    n = _wanted
+
     def run():
+        if n != _wanted:
+            return                                        # ya se eligió otra canción: no gastar tiempo en esta
         try:
             url, ua = resolve(vid)
         except Exception:

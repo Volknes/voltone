@@ -8,12 +8,15 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Signal, Slot
+from PySide6.QtCore import QObject, QStandardPaths, QTimer, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QWindow, QColor, QGuiApplication, QImage, QPixmap
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
+from PySide6.QtWidgets import QFileDialog
 
-from config import compute_meta, theme
+from config import CACHE_DIR, compute_meta, theme
 from fx import FxHub, _P, QML_DIR
+from updates import Updater
+from mp3 import Mp3Saver, safe_name
 from yt import have_thumb, thumb_path
 
 
@@ -86,6 +89,9 @@ class UiBridge(QObject):
     toastShow = Signal(str)
     historyChanged = Signal()
     accentNamesChanged = Signal()
+    updateChanged = Signal()
+    offlineChanged = Signal()
+    mp3StateChanged = Signal()
 
     nowTitle = _P("nowTitle", str, nowTitleChanged)
     nowArtist = _P("nowArtist", str, nowArtistChanged)
@@ -110,6 +116,9 @@ class UiBridge(QObject):
     firstRun = _P("firstRun", bool, firstRunChanged)
     history = _P("history", "QVariantList", historyChanged)
     accentNames = _P("accentNames", "QVariantList", accentNamesChanged)
+    update = _P("update", "QVariantMap", updateChanged)
+    offline = _P("offline", bool, offlineChanged)
+    mp3State = _P("mp3State", str, mp3StateChanged)
 
     def __init__(self, app):
         super().__init__()
@@ -119,6 +128,7 @@ class UiBridge(QObject):
             "library": [], "viewTitle": "", "playlists": [], "queue": [], "results": [],
             "status": "", "searchStatus": "", "playingRow": -1, "playingPid": "", "viewPid": "",
             "thumbRev": 0, "hasTrack": False, "opts": {}, "firstRun": False, "history": [], "accentNames": [],
+            "update": {}, "mp3State": "", "offline": False,
         }
         self.filter = ""
 
@@ -468,6 +478,18 @@ class UiBridge(QObject):
         self.app.refresh_models(force=True)
 
     @Slot()
+    def updateAccept(self):
+        self.app.update_accept()
+
+    @Slot()
+    def updateDismiss(self):
+        self.app.ui._set("update", {})
+
+    @Slot()
+    def saveMp3(self):
+        self.app.save_mp3()
+
+    @Slot()
     def toggleDiag(self):
         self.app.hub.toggle_diag()
 
@@ -527,6 +549,57 @@ class QmlApp(QObject):
         self.timer.start(33)
         self.refresh_models(force=True)
         self.refresh_opts()
+        self.mp3 = Mp3Saver()
+        self.mp3.progress.connect(lambda text: self.ui._set("mp3State", text))
+        self.mp3.done.connect(self._mp3_done)
+        # aviso de versión nueva: unos segundos después de abrir, para no frenar el arranque
+        self.updater = Updater()
+        self.updater.found.connect(lambda info: self._update_set(state="ask", **info))
+        self.updater.progress.connect(lambda n: self._update_set(state="downloading", progress=n))
+        self.updater.failed.connect(lambda msg: self._update_set(state="error", error=msg))
+        self.updater.ready.connect(self.ui.quit)
+        QTimer.singleShot(4000, self.updater.check)
+
+    def save_mp3(self):
+        """Pregunta dónde guardar la canción actual y la convierte en segundo plano."""
+        vid, title, artist = self.ui._v["nowId"], self.ui._v["nowTitle"], self.ui._v["nowArtist"]
+        if not vid or self.mp3.busy:
+            return
+        memo = CACHE_DIR / "mp3_folder.txt"
+        try:
+            folder = Path(memo.read_text("utf-8"))
+        except Exception:
+            folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation) or Path.home())
+        if not folder.is_dir():
+            folder = Path.home()
+        name = safe_name(f"{artist} - {title}" if artist else title) + ".mp3"
+        target, _ = QFileDialog.getSaveFileName(None, "Guardar como MP3", str(folder / name), "Audio MP3 (*.mp3)")
+        if not target or self.mp3.busy:
+            return
+        if not target.lower().endswith(".mp3"):
+            target += ".mp3"
+        try:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            memo.write_text(str(Path(target).parent), "utf-8")
+        except Exception:
+            pass
+        self.ui._set("mp3State", "Descargando…")
+        self.mp3.start(vid, title, artist, target)
+
+    def _mp3_done(self, message):
+        self.ui._set("mp3State", "")
+        self.ui.toastShow.emit(message)
+
+    def _update_set(self, **kw):
+        self.ui._set("update", dict(self.ui._v["update"], **kw))
+
+    def update_accept(self):
+        if self.ui._v["update"].get("canInstall"):
+            self._update_set(state="downloading", progress=0)
+            self.updater.install()
+        else:
+            self.updater.open_page()
+            self.ui._set("update", {})
 
     def show(self):
         self.view.show()
@@ -617,7 +690,10 @@ class QmlApp(QObject):
                 if t:
                     self.need_thumb(t)
         res = c.playlists.get("search_temp")
-        rsig = len(res["entries"]) if res else 0
+        # mientras se busca no se muestran los resultados anteriores
+        if c.search_mode == "search" and not c.b_do_search.isEnabled():
+            res = None
+        rsig = tuple(e["id"] for e in res["entries"]) if res else ()     # no basta con la cantidad
         if force or rsig != self._sig.get("res"):
             self._sig["res"] = rsig
             u._set("results", self._rows(res["entries"]) if res else [])
@@ -782,9 +858,10 @@ class QmlApp(QObject):
                 u.toastShow.emit(st)
             self._last_pl = st
             sx = str(getattr(c, "state_text", "") or "")
-            if sx != getattr(self, "_last_sx", "") and sx.startswith(("No se pudo", "Tarda", "Varios errores")):
+            if sx != getattr(self, "_last_sx", "") and sx.startswith(("No se pudo", "Tarda", "Varios errores", "Conexión")):
                 u.toastShow.emit(sx)
             self._last_sx = sx
+            u._set("offline", bool(getattr(c, "_offline", None)))
             u._set("searchStatus", c.search_status.text() if hasattr(c, "search_status") else "")
             self.refresh_models()
             self.refresh_opts()
