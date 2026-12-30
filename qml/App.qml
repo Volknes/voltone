@@ -546,6 +546,12 @@ Item {
     }
 
     UpdateDialog { anchors.fill: parent; z: 90 }
+    Rectangle {          // aviso fijo mientras no hay internet
+        visible: ui.offline; z: 70
+        anchors.horizontalCenter: parent.horizontalCenter; y: 10
+        width: offT.implicitWidth + 32; height: 32; radius: 16; color: "#e6201a12"; border.width: 1; border.color: "#80e0a040"
+        Text { id: offT; anchors.centerIn: parent; text: "Sin conexión · sigo cuando vuelva internet"; color: "#f2c879"; font.pixelSize: 13 }
+    }
     Toast { }
     CommandPalette { id: pal
         onGoPage: function (p) { root.page = p }

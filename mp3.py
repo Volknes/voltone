@@ -10,6 +10,7 @@ import mpv
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
+import net
 import stream
 from yt import download_thumb, have_thumb, thumb_path
 
@@ -128,7 +129,7 @@ class Mp3Saver(QObject):
                 message = "MP3 guardado: " + os.path.basename(str(target))
             except Exception as e:
                 print("[mp3]", vid, e, flush=True)
-                message = "No se pudo guardar el MP3: " + str(e)[:100]
+                message = "No se pudo guardar el MP3: " + net.explain(e)[1][:100]
             self.busy = False
             self.done.emit(message)
 

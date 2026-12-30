@@ -9,7 +9,11 @@ permissions:
   contents: write
 
 jobs:
+  tests:                      # si las pruebas fallan, no se arma ni se publica nada
+    uses: ./.github/workflows/tests.yml
+
   build:
+    needs: tests
     strategy:
       fail-fast: false
       matrix:

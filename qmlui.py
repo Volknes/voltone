@@ -90,6 +90,7 @@ class UiBridge(QObject):
     historyChanged = Signal()
     accentNamesChanged = Signal()
     updateChanged = Signal()
+    offlineChanged = Signal()
     mp3StateChanged = Signal()
 
     nowTitle = _P("nowTitle", str, nowTitleChanged)
@@ -116,6 +117,7 @@ class UiBridge(QObject):
     history = _P("history", "QVariantList", historyChanged)
     accentNames = _P("accentNames", "QVariantList", accentNamesChanged)
     update = _P("update", "QVariantMap", updateChanged)
+    offline = _P("offline", bool, offlineChanged)
     mp3State = _P("mp3State", str, mp3StateChanged)
 
     def __init__(self, app):
@@ -126,7 +128,7 @@ class UiBridge(QObject):
             "library": [], "viewTitle": "", "playlists": [], "queue": [], "results": [],
             "status": "", "searchStatus": "", "playingRow": -1, "playingPid": "", "viewPid": "",
             "thumbRev": 0, "hasTrack": False, "opts": {}, "firstRun": False, "history": [], "accentNames": [],
-            "update": {}, "mp3State": "",
+            "update": {}, "mp3State": "", "offline": False,
         }
         self.filter = ""
 
@@ -856,9 +858,10 @@ class QmlApp(QObject):
                 u.toastShow.emit(st)
             self._last_pl = st
             sx = str(getattr(c, "state_text", "") or "")
-            if sx != getattr(self, "_last_sx", "") and sx.startswith(("No se pudo", "Tarda", "Varios errores")):
+            if sx != getattr(self, "_last_sx", "") and sx.startswith(("No se pudo", "Tarda", "Varios errores", "Conexión")):
                 u.toastShow.emit(sx)
             self._last_sx = sx
+            u._set("offline", bool(getattr(c, "_offline", None)))
             u._set("searchStatus", c.search_status.text() if hasattr(c, "search_status") else "")
             self.refresh_models()
             self.refresh_opts()

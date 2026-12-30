@@ -25,6 +25,7 @@ _bg = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-bg")         
 _dl = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stream-dl")         # descargar la siguiente
 # YoutubeDL ya creados: cada uno lo usa un solo hilo a la vez y después queda «caliente» para el próximo
 _pool = {True: queue.LifoQueue(), False: queue.LifoQueue()}
+errors = {}                               # vid -> último error al resolver
 _wanted = 0                               # número del último pedido urgente
 _fast_fails, _fast_off_until = 0, 0.0
 _nofast = set()                           # canciones donde el cliente rápido falló
@@ -151,7 +152,9 @@ def resolve(vid):
                 _log(f"{vid} falló ({'rápido' if fast else 'normal'}) tras {time.time() - t0:.1f}s: {str(e)[:120]}")
                 url = None
         if not url:
+            errors[vid] = str(err or "sin URL de audio")
             raise err or RuntimeError("sin URL de audio")
+        errors.pop(vid, None)
         with _lock:
             _cache[vid] = (url, ua, time.time())
         _save_disk()

@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 import mpv
 
+import net
 import stream
 from discord_rpc import Presence
 from smtc import Smtc
@@ -218,6 +219,8 @@ class Player(QMainWindow):
     import_progress = Signal(str)
     time_changed = Signal(float)
     duration_changed = Signal(float)
+    net_checked = Signal(int, bool)          # (número de carga, hay internet) tras un fallo
+    net_back = Signal()
     track_ended = Signal(str)
     thumb_ready = Signal(str)
     lyrics_ready = Signal(str, list)
@@ -305,6 +308,8 @@ class Player(QMainWindow):
         self.time_changed.connect(self.on_time)
         self.duration_changed.connect(self.on_duration)
         self.track_ended.connect(self.on_track_ended)
+        self.net_checked.connect(self._on_net_checked)
+        self.net_back.connect(self._on_net_back)
         self.thumb_ready.connect(self.on_thumb)
         self.lyrics_ready.connect(self.on_lyrics_ready)
         self.track_fetched.connect(self.on_track_fetched)
@@ -2583,7 +2588,7 @@ class Player(QMainWindow):
             self._boot_step(res["pid"])
             self.b_do_search.setEnabled(True)
             if res["err"] or not res["entries"]:
-                self.search_status.setText(f"Error o sin resultados: {res['err']}")
+                self.search_status.setText(f"No se pudo buscar: {net.explain(res['err'])[1]}" if res["err"] else "Sin resultados")
                 return
             self.playlists["search_temp"] = {"id": "search_temp", "title": "Búsqueda", "url": "", "entries": res["entries"]}
             self.search_mode = "search"
@@ -2592,7 +2597,7 @@ class Player(QMainWindow):
 
         self._boot_step(res["pid"])
         if res["err"] or not res["entries"]:
-            msg = res["err"] or "La playlist está vacía"
+            msg = net.explain(res["err"])[1] or "La playlist está vacía"
             self.pl_status.setText(f"No se pudo leer: {msg}")
             if not self.playlists.get(self.view_pid, {}).get("entries"):
                 self.title_label.setText("No se pudo leer")
@@ -2732,6 +2737,7 @@ class Player(QMainWindow):
         e = self.entries[idx]
         self.current_idx = idx
         self.pos = self.order.index(idx)
+        self._resumed_vid = None
         self.loading = True
         self._pending_stream = e["id"]                   # a partir de aquí ignoramos fines/errores de lo anterior
         self._cur_t, self._cur_dur = 0.0, 0.0
@@ -2804,6 +2810,7 @@ class Player(QMainWindow):
         self._load_vid = vid
         self._started = False
         self._tries = 0
+        self._offline = None
         self._load_gen = getattr(self, "_load_gen", 0) + 1
         self._arm_watchdog()
         hit = stream.cached(vid)
@@ -2847,10 +2854,7 @@ class Player(QMainWindow):
             return
         self._pending_stream = None
         self._set_state("Tarda demasiado, reintentando…")
-        if self._retry_current():
-            self._arm_watchdog(18000)
-        else:
-            self.on_track_ended("error")
+        self._check_net()
 
     def _notify_track(self, idx):
         e = self.entries[idx]
@@ -3366,18 +3370,87 @@ class Player(QMainWindow):
         if kind == "eof":
             if getattr(self, "_pending_stream", None) or not getattr(self, "_started", True):
                 return                                   # fin de la canción anterior; la nueva aún está cargando
+            cur, dur = getattr(self, "_cur_t", 0) or 0, getattr(self, "_cur_dur", 0) or 0
+            if dur and cur < dur - 15:                   # terminó antes de tiempo: ¿se cortó internet?
+                self._check_net()
+                self._eof_early = self._load_gen
+                return
             self.next_track(auto=True)
         elif kind == "error":
             if getattr(self, "_pending_stream", None):      # error de la canción anterior; la nueva aún carga
                 return
-            if not getattr(self, "_started", True) and self._retry_current():
-                return
-            self.errors += 1
-            if self.errors >= 5:
-                self._set_state("Varios errores seguidos: revisá yt-dlp y la conexión")
-                return
-            self._set_state("No se pudo reproducir, salto a la siguiente…")
-            QTimer.singleShot(800, lambda: self.next_track(auto=True, skip=True))
+            self._check_net()
+
+    # ---------------------------------------------------------------- fallos y conexión
+    def _check_net(self):
+        """Antes de reintentar o saltar, averiguar (sin frenar la ventana) si hay internet."""
+        gen = getattr(self, "_load_gen", 0)
+        threading.Thread(target=lambda: self.net_checked.emit(gen, net.online()), daemon=True).start()
+
+    def _on_net_checked(self, gen, ok):
+        if gen != getattr(self, "_load_gen", 0):
+            return                                       # ya se cambió de canción
+        early_end, self._eof_early = getattr(self, "_eof_early", None) == gen, None
+        if not ok:
+            self._go_offline()
+        elif early_end:
+            self.next_track(auto=True)
+        else:
+            self._handle_failure()
+
+    def _handle_failure(self):
+        """Hay internet pero la canción falló."""
+        vid = getattr(self, "_load_vid", None)
+        kind, why = net.explain(stream.errors.get(vid, ""))
+        cut = getattr(self, "_cur_t", 0) or 0
+        if getattr(self, "_started", False) and cut > 5 and getattr(self, "_resumed_vid", None) != vid:
+            self._resumed_vid = vid                      # se cortó a la mitad: se retoma donde estaba, una vez
+            stream.forget(vid)
+            self._reload(vid, cut)
+            return
+        if kind not in ("unavailable", "age") and not getattr(self, "_started", True) and self._retry_current():
+            self._arm_watchdog(18000)
+            return
+        self.errors += 1
+        if self.errors >= 5:
+            self._set_state("Varios errores seguidos. " + (why if kind != "other" else "Fijate si hay una versión nueva de VOLTONE"))
+            return
+        self._set_state("No se pudo reproducir" + (f": {why}" if kind in ("unavailable", "age", "limit") else "") + ". Paso a la siguiente…")
+        gen = self._load_gen
+        QTimer.singleShot(800, lambda: gen == self._load_gen and self.next_track(auto=True, skip=True))
+
+    def _reload(self, vid, position):
+        self.loading = True
+        self._seek_pending = position
+        self._load_stream(vid)
+
+    def _go_offline(self):
+        """Se queda en la misma canción y sigue sola cuando vuelve internet."""
+        self._offline = (self._load_gen, self._load_vid, getattr(self, "_cur_t", 0) or 0)
+        self._pending_stream = None
+        self._set_state("Sin conexión. Sigo cuando vuelva internet")
+        if getattr(self, "_net_timer", None) is None:
+            self._net_timer = QTimer(self)
+            self._net_timer.timeout.connect(self._poll_net)
+        self._net_timer.start(5000)
+
+    def _poll_net(self):
+        off = getattr(self, "_offline", None)
+        if not off or off[0] != self._load_gen:           # se eligió otra canción
+            self._offline = None
+            self._net_timer.stop()
+            return
+        threading.Thread(target=lambda: net.online() and self.net_back.emit(), daemon=True).start()
+
+    def _on_net_back(self):
+        off, self._offline = getattr(self, "_offline", None), None
+        if getattr(self, "_net_timer", None) is not None:
+            self._net_timer.stop()
+        if not off or off[0] != self._load_gen:
+            return
+        self.errors = 0
+        self._set_state("Conexión recuperada")
+        self._reload(off[1], off[2])
 
     def start_watcher(self):
         try:
