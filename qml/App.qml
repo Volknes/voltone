@@ -222,12 +222,13 @@ Item {
                     Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: ui.status !== "" ? ui.status : ui.nowArtist
                         color: root.mixc(Qt.rgba(1, 1, 1, 0.65), fx.accent, 0.35); font.pixelSize: 14; elide: Text.ElideRight }
                     Transport { width: parent.width; large: true; topPadding: 4 }
-                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
-                        Pill { text: ui.favMap[ui.nowId] === true ? "♥" : "♡"; pad: 22; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() }
-                        Pill { visible: !root.wide; text: "Sonido"; onClicked: root.soundOpen = true }
-                        Pill { text: ui.mp3State !== "" ? ui.mp3State : "Descargar MP3"; active: ui.mp3State !== ""; off: !ui.hasTrack
-                            onClicked: if (ui.mp3State === "") ui.saveMp3() }
-                        Pill { text: "Pantalla completa"; onClicked: fs.open() } }
+                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 22; bottomPadding: 16
+                        IconBtn { icon: ui.favMap[ui.nowId] === true ? "heartFull" : "heart"; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack
+                            tip: ui.favMap[ui.nowId] === true ? "Quitar de Me gusta" : "Me gusta"; onClicked: ui.toggleFavNow() }
+                        IconBtn { icon: "download"; busy: ui.mp3State !== ""; off: !ui.hasTrack
+                            tip: ui.mp3State !== "" ? ui.mp3State : "Descargar MP3"; onClicked: ui.saveMp3() }
+                        IconBtn { icon: "sliders"; visible: !root.wide; tip: "Sonido"; onClicked: root.soundOpen = true }
+                        IconBtn { icon: "expand"; tip: "Pantalla completa"; onClicked: fs.open() } }
                 }
             }
             // columna derecha: letra o sonido
