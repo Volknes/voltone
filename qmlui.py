@@ -14,6 +14,7 @@ from PySide6.QtQuick import QQuickImageProvider, QQuickView
 
 from config import compute_meta, theme
 from fx import FxHub, _P, QML_DIR
+from updates import Updater
 from yt import have_thumb, thumb_path
 
 
@@ -86,6 +87,7 @@ class UiBridge(QObject):
     toastShow = Signal(str)
     historyChanged = Signal()
     accentNamesChanged = Signal()
+    updateChanged = Signal()
 
     nowTitle = _P("nowTitle", str, nowTitleChanged)
     nowArtist = _P("nowArtist", str, nowArtistChanged)
@@ -110,6 +112,7 @@ class UiBridge(QObject):
     firstRun = _P("firstRun", bool, firstRunChanged)
     history = _P("history", "QVariantList", historyChanged)
     accentNames = _P("accentNames", "QVariantList", accentNamesChanged)
+    update = _P("update", "QVariantMap", updateChanged)
 
     def __init__(self, app):
         super().__init__()
@@ -119,6 +122,7 @@ class UiBridge(QObject):
             "library": [], "viewTitle": "", "playlists": [], "queue": [], "results": [],
             "status": "", "searchStatus": "", "playingRow": -1, "playingPid": "", "viewPid": "",
             "thumbRev": 0, "hasTrack": False, "opts": {}, "firstRun": False, "history": [], "accentNames": [],
+            "update": {},
         }
         self.filter = ""
 
@@ -468,6 +472,14 @@ class UiBridge(QObject):
         self.app.refresh_models(force=True)
 
     @Slot()
+    def updateAccept(self):
+        self.app.update_accept()
+
+    @Slot()
+    def updateDismiss(self):
+        self.app.ui._set("update", {})
+
+    @Slot()
     def toggleDiag(self):
         self.app.hub.toggle_diag()
 
@@ -527,6 +539,24 @@ class QmlApp(QObject):
         self.timer.start(33)
         self.refresh_models(force=True)
         self.refresh_opts()
+        # aviso de versión nueva: unos segundos después de abrir, para no frenar el arranque
+        self.updater = Updater()
+        self.updater.found.connect(lambda info: self._update_set(state="ask", **info))
+        self.updater.progress.connect(lambda n: self._update_set(state="downloading", progress=n))
+        self.updater.failed.connect(lambda msg: self._update_set(state="error", error=msg))
+        self.updater.ready.connect(self.ui.quit)
+        QTimer.singleShot(4000, self.updater.check)
+
+    def _update_set(self, **kw):
+        self.ui._set("update", dict(self.ui._v["update"], **kw))
+
+    def update_accept(self):
+        if self.ui._v["update"].get("canInstall"):
+            self._update_set(state="downloading", progress=0)
+            self.updater.install()
+        else:
+            self.updater.open_page()
+            self.ui._set("update", {})
 
     def show(self):
         self.view.show()
@@ -617,7 +647,10 @@ class QmlApp(QObject):
                 if t:
                     self.need_thumb(t)
         res = c.playlists.get("search_temp")
-        rsig = len(res["entries"]) if res else 0
+        # mientras se busca no se muestran los resultados anteriores
+        if c.search_mode == "search" and not c.b_do_search.isEnabled():
+            res = None
+        rsig = tuple(e["id"] for e in res["entries"]) if res else ()     # no basta con la cantidad
         if force or rsig != self._sig.get("res"):
             self._sig["res"] = rsig
             u._set("results", self._rows(res["entries"]) if res else [])

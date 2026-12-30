@@ -46,6 +46,7 @@ def _js_runtime_option():
 JS_RAW = _js_runtime_option()
 
 # ---------------------------------------------------------------- configuración
+VERSION = "1.2.0"          # tiene que coincidir con la etiqueta de la release (v1.2.0)
 AUTOPLAY = True
 COLOR_ART = False
 BARS = 48

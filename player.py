@@ -2022,7 +2022,8 @@ class Player(QMainWindow):
         self.search_status.setText(f"Buscando: {q}...")
         self.b_do_search.setEnabled(False)
         self.search_list.clear()
-        self.start_fetch(f"ytsearch25:{q}", pid="search_temp", open_after=False)
+        self._search_url = f"ytsearch25:{q}"
+        self.start_fetch(self._search_url, pid="search_temp", open_after=False)
 
     def play_search_result(self, row):
         pid = self._displayed_search_pid()
@@ -2577,6 +2578,8 @@ class Player(QMainWindow):
             return
 
         if res["pid"] == "search_temp":
+            if res["url"] != getattr(self, "_search_url", res["url"]):
+                return                                   # llegó tarde: ya se pidió otra búsqueda
             self._boot_step(res["pid"])
             self.b_do_search.setEnabled(True)
             if res["err"] or not res["entries"]:
@@ -2805,6 +2808,7 @@ class Player(QMainWindow):
         self._arm_watchdog()
         hit = stream.cached(vid)
         f = stream.local(vid)
+        self._load_t = (time.time(), "disco" if f else "caché" if hit else "red")
         if f:                                            # audio ya descargado: arranque inmediato
             self._on_stream_ready(vid, f, "")
         elif hit:
@@ -3288,8 +3292,15 @@ class Player(QMainWindow):
         self.clear_loop()
 
     # ---------------------------------------------------------------- eventos de tiempo
-    def on_time(self, t):
+    def _mark_started(self):
         self._started = True
+        t = getattr(self, "_load_t", None)
+        if t:
+            self._load_t = None
+            print(f"[stream] {self._load_vid} sonando a los {time.time() - t[0]:.1f}s (desde {t[1]})", flush=True)
+
+    def on_time(self, t):
+        self._mark_started()
         if getattr(self, "_seek_pending", 0) > 0:
             self.player.seek(self._seek_pending, "absolute")
             self._seek_pending = 0
@@ -3339,7 +3350,7 @@ class Player(QMainWindow):
 
     def on_duration(self, d):
         if d > 0:
-            self._started = True
+            self._mark_started()
         for c in self.controls:
             c.set_duration(d)
         self._cur_dur = d

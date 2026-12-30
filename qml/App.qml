@@ -40,6 +40,7 @@ Item {
         else if (e.key === Qt.Key_A) { ui.markA(); e.accepted = true }
         else if (e.key === Qt.Key_B) { ui.markB(); e.accepted = true }
         else if (e.key === Qt.Key_Slash && root.page === 0) { flt.focusInput(); e.accepted = true }
+        else if (e.key === Qt.Key_Escape && ui.update.version !== undefined) { ui.updateDismiss(); e.accepted = true }
         else if (e.key === Qt.Key_F12) { ui.toggleDiag(); e.accepted = true }
         else if (e.key === Qt.Key_Right) { if (e.modifiers & Qt.ControlModifier) ui.nextTrack(); else ui.seek(fx.pos + 5); e.accepted = true }
         else if (e.key === Qt.Key_Left) { if (e.modifiers & Qt.ControlModifier) ui.prevTrack(); else ui.seek(Math.max(0, fx.pos - 5)); e.accepted = true }
@@ -541,6 +542,7 @@ Item {
                 Chip { required property string modelData; required property int index; text: modelData; selected: root.page === index; onClicked: root.page = index } } }
     }
 
+    UpdateDialog { anchors.fill: parent; z: 90 }
     Toast { }
     CommandPalette { id: pal
         onGoPage: function (p) { root.page = p }
