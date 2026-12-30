@@ -225,6 +225,8 @@ Item {
                     Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                         Pill { text: ui.favMap[ui.nowId] === true ? "♥" : "♡"; pad: 22; active: ui.favMap[ui.nowId] === true; off: !ui.hasTrack; onClicked: ui.toggleFavNow() }
                         Pill { visible: !root.wide; text: "Sonido"; onClicked: root.soundOpen = true }
+                        Pill { text: ui.mp3State !== "" ? ui.mp3State : "Descargar MP3"; active: ui.mp3State !== ""; off: !ui.hasTrack
+                            onClicked: if (ui.mp3State === "") ui.saveMp3() }
                         Pill { text: "Pantalla completa"; onClicked: fs.open() } }
                 }
             }

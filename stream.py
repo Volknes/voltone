@@ -185,7 +185,7 @@ def forget(vid):
 
 
 def _download(vid, url, ua):
-    """Baja el audio por trozos (como hace yt-dlp) y lo deja en la caché de audio."""
+    """Deja el audio en la caché de audio."""
     if local(vid):
         return
     try:
@@ -193,11 +193,21 @@ def _download(vid, url, ua):
         old = sorted(_AUDIO.glob("*.*"), key=lambda f: f.stat().st_mtime)
         for f in old[:max(0, len(old) - _MAX_FILES + 1)]:
             f.unlink()
+    except Exception:
+        pass
+    download_to(vid, url, ua, _AUDIO)
+
+
+def download_to(vid, url, ua, folder):
+    """Baja el audio por trozos (como hace yt-dlp). Devuelve la ruta del archivo, o None si falló."""
+    part = None
+    try:
+        folder = Path(folder)
         ext = "webm"
         for e in ("mime=audio%2Fmp4", "mime=audio/mp4"):
             if e in url:
                 ext = "m4a"
-        part = _AUDIO / f"{vid}.{ext}.part"
+        part = folder / f"{vid}.{ext}.part"
         pos, chunk, total = 0, 4 << 20, None
         with open(part, "wb") as out:
             while total is None or pos < total:
@@ -214,14 +224,16 @@ def _download(vid, url, ua):
                 if total is None:
                     break
         if total is not None and pos >= total:
-            os.replace(part, _AUDIO / f"{vid}.{ext}")
-        else:
-            part.unlink()
-    except Exception:
+            os.replace(part, folder / f"{vid}.{ext}")
+            return str(folder / f"{vid}.{ext}")
+        part.unlink()
+    except Exception as e:
+        _log(f"{vid} no se pudo descargar: {str(e)[:120]}")
         try:
             part.unlink()
         except Exception:
             pass
+    return None
 
 
 def prefetch(vid, download=False):
